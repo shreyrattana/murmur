@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Murmur board</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="board.css">
+<script src="vendor/katex/katex.min.js"></script>
+</head>
+<body>
+  <div id="dim"></div>
+  <header id="top">
+    <h1 id="title"></h1>
+    <div id="dots"></div>
+  </header>
+  <main id="stage"></main>
+  <footer id="bottom">
+    <div id="caption"><p id="say"></p></div>
+  </footer>
+  <nav id="controls">
+    <button data-k="ArrowLeft" title="Back (←)">&#x2039;</button>
+    <button data-k=" " id="playbtn" title="Pause (Space)">&#x275A;&#x275A;</button>
+    <button data-k="ArrowRight" title="Next (→)">&#x203A;</button>
+    <button data-k="m" id="mutebtn" title="Mute (M)">&#x1F50A;&#xFE0E;</button>
+    <button data-k="Escape" title="Close (Esc)">&#x2715;</button>
+  </nav>
+  <div id="hint"></div>
+  <script type="module" src="board.js"></script>
+</body>
+</html>
