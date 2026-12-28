@@ -34,6 +34,7 @@ class Transcriber:
         self.device = None
         self.model_name = None
         self.error = None
+        self.on_status = None
         self.ready = threading.Event()
         self._lock = threading.Lock()
 
@@ -41,6 +42,7 @@ class Transcriber:
         """Load (or reload) the model. Safe to call from a worker thread."""
         self.ready.clear()
         self.error = None
+        self.on_status = on_status
         name = self.settings["whisper_model"]
         if on_status:
             on_status(f"Loading {name}…")
@@ -67,8 +69,10 @@ class Transcriber:
                     log.exception("Could not load %s on %s", name, dev)
         if self.model is None:
             self.error = str(last)
+            if isinstance(last, MemoryError) or "out of memory" in self.error.lower():
+                self.error = "not enough free memory. Close a big program, then try again"
             if on_status:
-                on_status(f"Speech model failed: {last}")
+                on_status(f"Speech model failed: {self.error}")
         else:
             if on_status:
                 on_status(f"{name} ready on {'GPU' if self.device == 'cuda' else 'CPU'}")
@@ -76,6 +80,8 @@ class Transcriber:
 
     def transcribe(self, audio, vocab=None):
         self.ready.wait(timeout=600)
+        if self.model is None:
+            self.load(self.on_status)  # whatever stopped it before, such as a full memory, may have passed
         if self.model is None:
             raise RuntimeError(self.error or "Speech model not loaded")
         lang = self.settings["language"]

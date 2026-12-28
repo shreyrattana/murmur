@@ -1,4 +1,5 @@
 """Murmur's main window, without showing it on screen."""
+import datetime
 import time
 import types
 
@@ -37,9 +38,9 @@ def hub(monkeypatch):
     did = []
     settings = dict(DEFAULTS, styles=dict(DEFAULTS["styles"]), dictionary=[], replacements=[], snippets=[])
     ctl = types.SimpleNamespace(did=did, polisher=types.SimpleNamespace(models=lambda: ["qwen2.5:7b-instruct", "qwen3:8b"], available=True),
-                                hotkeys=HotkeyEngine(settings), has_key=lambda: False,
+                                hotkeys=HotkeyEngine(settings), has_key=lambda: False, spending=lambda: None, jobs=lambda: [],
                                 **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice",
-                                                                            "dictate_hands_free", "run_setup")})
+                                                                            "dictate_hands_free", "run_setup", "forget_jobs")})
     rows = [(i, 1.79e9 - i * 5000, a, t, "um " + t, "dictation") for i, (a, t) in
             enumerate([("Claude", "first <b>thing</b>"), ("Spotify", "second"), ("Some Page - Google", "third")])]
     h = H.Hub(settings, Store(rows), ctl)
@@ -89,7 +90,7 @@ def test_copy_delete_and_clear(hub, monkeypatch):
     hub._clear_history()
     assert len(hub.store.rows) == 2  # asking first, and Cancel means cancel
     hub._clear_history()
-    assert hub.store.rows == []
+    assert hub.store.rows == [] and hub.ctl.did == ["forget_jobs"]
 
 
 def test_shortcut_list():
@@ -222,3 +223,46 @@ def test_how_to_use_shows_what_is_missing(hub):
     hub.ctl.has_key = lambda: True
     hub.open_page(0), hub.open_page(6)
     assert "Needs a Claude API key" not in texts(hub.stack.widget(6))
+
+
+def test_spending_tracker(hub):
+    page = hub.stack.widget(0)
+    assert "Claude spending" not in texts(page)  # nobody without a key needs to see it
+    s = {"total": 12.3456, "month": 2.5, "today": 0.0012, "models": {"claude-haiku-5-5": 0.3456, "claude-sonnet-5-6": 12.0},
+         "first": "2026-12-27", "cap": 100.0}
+    hub.ctl.spending = lambda: s
+    hub.show_spending()
+    t = texts(page)
+    assert {"Claude spending", "$12.35", "under $0.01", "$2.50 of $100", "Counted by PC Pilot since December 27."} <= set(t)
+    assert hub.money.toolTip() == "Sonnet: $12.00\nHaiku: $0.35"
+    s.update(total=0.0, month=0.0, today=0.0, models={}, first="")
+    hub.refresh()
+    assert "$0.00 of $100" in texts(page) and "Counted by PC Pilot." in texts(page)
+
+
+def test_each_job_and_what_it_cost(hub):
+    now = datetime.datetime.now()
+    job = lambda **k: {"at": now, "task": "", "usd": 0.0261, "requests": 28, "models": ["claude-haiku-5-5"], **k}
+    jobs = [job(task="play a <b>chess</b> game"), job(at=now - datetime.timedelta(days=1), usd=1.5, requests=1,
+                                                      models=["claude-haiku-5-5", "claude-sonnet-5-6"])]
+    hub.ctl.jobs = lambda: jobs
+    hub.ctl.spending = lambda: {"total": 1.53, "month": 1.53, "today": 0.03, "models": {}, "first": "2026-12-27", "cap": 100.0}
+    hub.refresh()
+    assert "2.6¢" in texts(hub.stack.widget(0))  # the last job, on the home page
+    next(b for b in hub.stack.widget(0).findChildren(H.QPushButton) if b.text() == "See each job").click()
+    t = texts(hub.stack.currentWidget())
+    assert {"TODAY", "YESTERDAY", "play a <b>chess</b> game", "Haiku, 28 steps", "Job with no name saved", "Haiku + Sonnet, 1 step",
+            "$1.50"} <= set(t)
+    jobs.insert(0, job(task="next one", usd=0.0002))
+    hub.show_spending()  # it keeps up while PC Pilot works
+    assert {"next one", "under 0.1¢"} <= set(texts(hub.stack.currentWidget()))
+    hub.nav.button(0).click()
+    assert hub.stack.currentIndex() == 0
+
+
+def test_many_jobs_open_quickly(hub):
+    at = datetime.datetime(2026, 12, 1)
+    hub.ctl.jobs = lambda: [{"at": at, "task": f"job {i}", "usd": 0.01, "requests": 1, "models": ["claude-haiku-5-5"]} for i in range(900)]
+    t = time.time()
+    hub.open_page(H.SPENDING)
+    assert time.time() - t < 1.0

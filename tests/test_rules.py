@@ -190,3 +190,32 @@ def test_pasting_a_picture_follows_the_rules(app, title, says):
     gate = Gate(NS(focused=lambda: Target("Page", "EditControl", app, title, 1), at=None), own_pid=99)
     assert gate.check("paste_picture", {"number": 1}, []).action == says
     assert gate.check("save_picture", {}, []).action == "allow"
+
+
+def test_ledger_summary(tmp_path):
+    led = Ledger(tmp_path / "s.jsonl")
+    assert led.summary() == {"total": 0, "month": 0, "today": 0, "models": {}, "first": ""}
+    led.path.write_text("\n".join([
+        '{"at": "2026-11-30T09:00:00", "model": "claude-opus-5-6", "usd": 2.0}', "not json", "[1]",
+        '{"at": "2026-12-27T10:00:00", "model": "claude-haiku-5-5", "usd": 0.25}',
+        '{"at": "2026-12-28T10:00:00", "model": "claude-haiku-5-5", "usd": 0.5}']))
+    assert led.summary(datetime(2026, 12, 28)) == {"total": 2.75, "month": 0.75, "today": 0.5, "first": "2026-11-30",
+                                                   "models": {"claude-opus-5-6": 2.0, "claude-haiku-5-5": 0.75}}
+    assert led.month_total(datetime(2026, 12, 28)) == 0.75
+
+
+def test_ledger_jobs(tmp_path):
+    led = Ledger(tmp_path / "s.jsonl")
+    assert led.jobs() == []
+    row = lambda at, usd, **k: json.dumps({"at": f"2026-12-28T{at}", "model": k.pop("model", "claude-haiku-5-5"), "usd": usd, **k})
+    led.path.write_text("\n".join([
+        row("10:00:00", 0.01), row("10:01:00", 0.02), row("10:05:00", 0.5),  # from before jobs were marked
+        row("10:05:10", 0.1, job="A", task="play chess"), row("10:09:00", 0.2, job="A", task="play chess", model="claude-sonnet-5-6"),
+        row("10:09:05", 0.4, job="B", task="explain it")]) + "\n")
+    got = [(j["task"], round(j["usd"], 3), j["requests"], len(j["models"])) for j in led.jobs()]
+    assert got == [("explain it", 0.4, 1, 1), ("play chess", 0.3, 2, 2), ("", 0.5, 1, 1), ("", 0.03, 2, 1)]
+    led.add("claude-haiku-5-5", 0.7, "C", "new\n  line " + "x" * 200)
+    assert led.jobs()[0]["task"].startswith("new line xxx") and len(led.jobs()[0]["task"]) == 120
+    before = led.summary()
+    led.forget_tasks()
+    assert led.summary() == before and "chess" not in led.path.read_text() and [j["usd"] for j in led.jobs()][1:3] == [0.4, pytest.approx(0.3)]

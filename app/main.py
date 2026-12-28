@@ -36,6 +36,7 @@ class Controller(QObject):
     pilot_req = Signal(str)
     pilot_started = Signal()
     pilot_loaded = Signal()
+    spent = Signal()
 
     def __init__(self, settings):
         super().__init__()
@@ -283,6 +284,7 @@ class Controller(QObject):
                 self.pilot = Pilot(PilotSettings.load(), Ledger(), get_board=self._lesson_board,
                                    talk_keys=lambda: said(self.settings["pilot_hotkey"]))
                 self.pilot.task_started.connect(self.pilot_started)
+                self.pilot.bridge.logged.connect(lambda kind, _: self.spent.emit() if kind == "cost" else None)
                 self.hotkeys.esc_tap.connect(self.pilot.esc)
             except Exception:
                 log.exception("PC Pilot unavailable")
@@ -307,6 +309,22 @@ class Controller(QObject):
 
     def month_cap(self):
         return self._pilot_settings().month_cap
+
+    def spending(self):
+        """What PC Pilot has spent, or None for someone who doesn't use it."""
+        from pilot.ledger import Ledger
+        s = Ledger().summary()
+        return {**s, "cap": self.month_cap()} if s["models"] or self.has_key() else None
+
+    @staticmethod
+    def jobs():
+        from pilot.ledger import Ledger
+        return Ledger().jobs()
+
+    @staticmethod
+    def forget_jobs():
+        from pilot.ledger import Ledger
+        Ledger().forget_tasks()
 
     def set_month_cap(self, dollars):
         s = self._pilot_settings()
@@ -489,6 +507,7 @@ def run():
     ctl.status.connect(hub.set_status)
     ctl.notify.connect(lambda title, msg: tray.showMessage(title, msg, icon, 15000))
     ctl.history_changed.connect(lambda: hub.refresh() if hub.isVisible() else None)
+    ctl.spent.connect(hub.show_spending)
     setup = []  # the open setup window, if there is one
 
     def run_setup():

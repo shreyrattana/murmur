@@ -2,8 +2,8 @@
 import datetime
 import getpass
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QToolTip, QVBoxLayout, QWidget,
@@ -16,6 +16,8 @@ from .hotkeys import KINDS, said
 from .keyfield import KeyField
 from .look import FAINT, INK, Banner, Caps, app_name, card, icon, label, mark, picture, quiet_title_bar, rule, stylesheet, tool
 
+SPENDING = 7  # opened from the home page, so it has no button of its own at the side
+BILLING = "https://platform.claude.com/spending/billing"
 STYLE_CHOICES = [
     ("formal", "Formal", "Hey, are you free for lunch tomorrow? Let's do 12 if that works."),
     ("casual", "Casual", "Hey, are you free for lunch tomorrow? Let's do 12 if that works"),
@@ -33,6 +35,15 @@ def shortcuts(settings):
     """[(name, keys, what it does)] for the shortcuts that are switched on."""
     names = {"Dictate hands-free": "Hands-free", "Change text by voice": "Command mode", "Paste again": "Paste last"}
     return [(names.get(t[0], t[0]), t[1], t[2]) for t in guide.topics(settings) if t[0] not in ("Explain it to me", "Stop")]
+
+
+def cents(x):
+    """Small amounts are easier to read as cents."""
+    return dollars(x) if x >= 0.995 else f"{x * 100:.1f}¢" if x >= 0.0005 else "under 0.1¢"
+
+
+def dollars(x):
+    return "under $0.01" if 0 < x < 0.005 else f"${x:,.2f}"
 
 
 def scroll_page(fill, width=1046):
@@ -210,7 +221,7 @@ class Hub(QMainWindow):
         inside.addWidget(self.stack)
         h.addWidget(panel, 1)
         self.setCentralWidget(root)
-        self.makers = (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings, self._guide)
+        self.makers = (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings, self._guide, self._spending)
         for make in self.makers:
             self.stack.addWidget(make())
         self.nav.idClicked.connect(self.open_page)
@@ -275,7 +286,10 @@ class Hub(QMainWindow):
         self._fit_sidebar()
 
     def open_page(self, page):
-        self.nav.button(page).setChecked(True)
+        if page == SPENDING:
+            self._remake(page)
+        else:
+            self.nav.button(page).setChecked(True)
         self.stack.setCurrentIndex(page)
         if page == 0:
             self.refresh()
@@ -407,6 +421,39 @@ class Hub(QMainWindow):
         self.keys_box.setSpacing(7)
         keys.addLayout(self.keys_box)
         gap()
+        self.money = QWidget()  # what PC Pilot has spent, for people who use it
+        self.money.setObjectName("page")
+        spent = QVBoxLayout(self.money)
+        spent.setContentsMargins(24, 0, 24, 0)
+        spent.setSpacing(4)
+        spent.addWidget(label("Claude spending", "h2"))
+        self.spent = {}
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.spent["total"] = label("", "serifnum")
+        what = label("in total", "numname")
+        what.setContentsMargins(0, 0, 0, 5)
+        row.addWidget(self.spent["total"])
+        row.addWidget(what, 1, Qt.AlignBottom)
+        spent.addLayout(row)
+        for key, name in (("last", "Last job"), ("today", "Today"), ("month", "This month")):
+            row = QHBoxLayout()
+            row.addWidget(label(name))
+            self.spent[key] = label("")
+            row.addWidget(self.spent[key], 0, Qt.AlignRight)
+            spent.addLayout(row)
+        self.spent_note = label("", "app", wrap=True)
+        spent.addWidget(self.spent_note)
+        spent.addSpacing(6)
+        each = QPushButton("See each job")
+        each.setCursor(Qt.PointingHandCursor)
+        each.clicked.connect(lambda: self.open_page(SPENDING))
+        spent.addWidget(each)
+        spent.addSpacing(16)
+        self.money_line, self.money_gap = rule(), QWidget()
+        self.money_gap.setFixedHeight(16)
+        for w in (self.money, self.money_line, self.money_gap):
+            v.addWidget(w)
         pilot = part()
         pilot.addWidget(label("PC Pilot", "h2"))
         pilot.addWidget(label("Give it a job on your PC, or ask it to explain something.", "rowmeta", wrap=True))
@@ -419,6 +466,91 @@ class Hub(QMainWindow):
         pilot.addSpacing(8)
         pilot.addWidget(label("Only PC Pilot uses Claude. Everything else stays on this PC.", "app", wrap=True))
         return c
+
+    def show_spending(self):
+        s = self.ctl.spending()
+        for w in (self.money, self.money_line, self.money_gap):
+            w.setVisible(s is not None)
+        if s is None:
+            return
+        self.spent["total"].setText(dollars(s["total"]))
+        jobs = self.ctl.jobs()
+        self.spent["last"].setText(cents(jobs[0]["usd"]) if jobs else "–")
+        self.spent["today"].setText(dollars(s["today"]))
+        self.spent["month"].setText(f"{dollars(s['month'])} of ${s['cap']:,.0f}")
+        since = f" since {datetime.date.fromisoformat(s['first']):%B} {int(s['first'][8:])}" if s["first"] else ""
+        self.spent_note.setText(f"Counted by PC Pilot{since}.")
+        by_model = sorted(s["models"].items(), key=lambda x: -x[1])
+        self.money.setToolTip("\n".join(f"{m.removeprefix('claude-').split('-')[0].title()}: {dollars(usd)}" for m, usd in by_model))
+
+        if self.stack.currentIndex() == SPENDING:
+            self._remake(SPENDING)
+
+    def _spending(self):
+        """Every PC Pilot job and what it cost, newest first."""
+        def fill(lay):
+            back = QPushButton("← Home")
+            back.setObjectName("ghost")
+            back.setStyleSheet("padding: 4px 0;")
+            back.setCursor(Qt.PointingHandCursor)
+            back.clicked.connect(lambda: self.open_page(0))
+            lay.addWidget(back, 0, Qt.AlignLeft)
+            heading(lay, "Claude spending", "What each PC Pilot job cost. Every step it takes is a request to Claude, so long jobs cost more.")
+            jobs = self.ctl.jobs()
+            if not jobs:
+                lay.addWidget(label("Nothing yet. Jobs show up here once PC Pilot has done one.", "sub"))
+            by_day = {}
+            for j in jobs:
+                by_day.setdefault(j["at"].date(), []).append(j)
+            left = 200  # plenty to look back on, and still quick to open
+            for day, those in by_day.items():
+                if left <= 0:
+                    break
+                top = QHBoxLayout()
+                top.addWidget(label(day_name(day), "caption"))
+                top.addStretch(1)
+                top.addWidget(label(cents(sum(j["usd"] for j in those)), "caption"))
+                top.setContentsMargins(0, 8, 18, 0)
+                lay.addLayout(top)
+                frame = QFrame()
+                frame.setObjectName("list")
+                box = QVBoxLayout(frame)
+                box.setContentsMargins(1, 1, 1, 1)
+                box.setSpacing(0)
+                for i, j in enumerate(those[:left]):
+                    if i:
+                        box.addWidget(rule())
+                    box.addWidget(self._job(j))
+                left -= len(those)
+                lay.addWidget(frame)
+            exact = QPushButton("See your exact balance")
+            exact.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(BILLING)))
+            lay.addSpacing(4)
+            lay.addWidget(exact, 0, Qt.AlignLeft)
+            lay.addWidget(label("This list is PC Pilot's own count. Claude's billing page has the official number, and includes anything else "
+                                "that uses your API credits.", "rowmeta", wrap=True))
+        return scroll_page(fill, 860)
+
+    @staticmethod
+    def _job(j):
+        w = QWidget()
+        w.setObjectName("page")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(17, 11, 17, 12)
+        h.setSpacing(14)
+        when = label(j["at"].strftime("%I:%M%p").lstrip("0").lower(), "time")
+        when.setFixedWidth(64)
+        h.addWidget(when, 0, Qt.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        name = label(j["task"] or "Job with no name saved", None if j["task"] else "sub", wrap=True)
+        name.setTextFormat(Qt.PlainText)
+        words.addWidget(name)
+        models = " + ".join(m.removeprefix("claude-").split("-")[0].title() for m in j["models"])
+        words.addWidget(label(f"{models}, {j['requests']} step{'' if j['requests'] == 1 else 's'}", "app"))
+        h.addLayout(words, 1)
+        h.addWidget(label(cents(j["usd"]), "section"), 0, Qt.AlignTop)
+        return w
 
     def _update_keys(self):
         talk = said(self.settings["hotkey"])
@@ -471,13 +603,15 @@ class Hub(QMainWindow):
 
     def _clear_history(self):
         n = self.store.stats()["count"]
-        if n and QMessageBox.question(self, "Murmur", f"Delete all {n} items in your history? Your word count and time saved "
-                                      "start again too. This can't be undone.",
-                                      QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) == QMessageBox.Yes:
+        if QMessageBox.question(self, "Murmur", f"Clear your history? This deletes all {n} items, your word count and time saved, and "
+                                "the names of PC Pilot's jobs. What the jobs cost stays. This can't be undone.",
+                                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) == QMessageBox.Yes:
             self.store.clear()
+            self.ctl.forget_jobs()
             self.refresh()
 
     def refresh(self):
+        self.show_spending()
         s = self.store.stats()
         m = s["saved_min"]
         facts = {"words": (f"{s['words']:,}", "total words"), "wpm": (str(s["wpm"] or "–"), "words per minute"),

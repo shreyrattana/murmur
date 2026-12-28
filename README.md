@@ -36,7 +36,7 @@ Optional: `ollama pull qwen3:8b` (5.2 GB) makes the assistant's maths explanatio
 
 - **Where the key goes:** Windows Credential Manager on your PC. It's only ever sent to Anthropic. Don't also save it as `ANTHROPIC_API_KEY`: other tools read that, and could spend your credit.
 - **What it costs:** opening an app or playing a song is well under a cent. A drawn explanation is about 3 cents, and a job with many steps is 10 cents or more.
-- **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both. It only counts its own spending, so the Console has the final number.
+- **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both. Murmur's home page shows what it has spent, in total and for each job. It only counts its own spending, so the Console has the final number.
 
 | Job | Model it picks |
 |---|---|
@@ -82,7 +82,7 @@ Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while
 **Know the limits.** It uses your real PC and your signed-in accounts. Text on a web page can try to trick it. The checks lower that risk but don't remove it: a risky button with a harmless name can get past them. Watch it on anything important, or turn on "Ask me before every action". It sees only the main screen and can't control apps running as administrator. Claude can make mistakes, so check what it tells you.
 
 ## Privacy
-- **Dictation, the assistant and the voice run on your PC.** Your recordings aren't saved or sent anywhere. What you dictated is kept in a history on your PC, which you can clear.
+- **Dictation, the assistant and the voice run on your PC.** Your recordings aren't saved or sent anywhere. What you dictated, and what you asked PC Pilot to do, is kept in a history on your PC, which you can clear.
 - **PC Pilot sends your request and pictures of your main screen to Anthropic** while it works, using your key. Anthropic's own terms cover what happens to them there. Close anything private first.
 - Murmur has no account, no tracking, and no server of its own. It goes online for downloads, to check with Hugging Face that its speech model is current, for PC Pilot, and to open websites you ask for.
 - To hear your hotkeys, it watches the keyboard all the time. It doesn't record what you type.

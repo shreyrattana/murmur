@@ -135,6 +135,7 @@ class Runner:
         self._lock = threading.Lock()
         self.cost = 0.0
         self.allowance = settings.task_cap
+        self.job = ("", "")  # when it started, and what was asked for
         self.pictures: list[tuple[str, str]] = []  # saved this task, as (what it shows, png)
 
     def add(self, text: str) -> None:
@@ -158,6 +159,7 @@ class Runner:
 
     def _run(self, task: str, choice: str, lesson: Lesson | None) -> Result:
         self.cost, self.allowance, self.pictures = 0.0, self.s.task_cap, []
+        self.job = (datetime.now().isoformat(), task)
         self.gate.new_task()
         with self._lock:
             self._extra = []
@@ -243,7 +245,7 @@ class Runner:
             resp = client.beta.messages.create(max_tokens=16000, **kw)
         spent = cost_of(resp.model, resp.usage)
         self.cost += spent
-        self.ledger.add(resp.model, spent)
+        self.ledger.add(resp.model, spent, *self.job)
         self.ui.log("cost", f"{self.cost:.4f}")
         self._check_stop()
         return resp

@@ -358,3 +358,10 @@ def test_saved_pictures_survive_a_handover_but_not_a_new_task(rig):
     assert "ready to paste: 1 (question 3)" in sent[2]["body"]["messages"][0]["content"]
     r.run("y")
     assert r.pictures == []
+
+
+def test_costs_are_filed_under_the_job(rig):
+    r, *_ = rig([reply(use("screenshot")), reply(text("ok"), stop="end_turn")])
+    r.run("play chess")
+    r.run("open spotify")
+    assert [(j["task"], j["requests"]) for j in r.ledger.jobs()] == [("open spotify", 1), ("play chess", 2)]
