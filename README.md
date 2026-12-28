@@ -84,7 +84,7 @@ Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while
 ## Privacy
 - **Dictation, the assistant and the voice run on your PC.** Your recordings aren't saved or sent anywhere. What you dictated is kept in a history on your PC, which you can clear.
 - **PC Pilot sends your request and pictures of your main screen to Anthropic** while it works, using your key. Anthropic's own terms cover what happens to them there. Close anything private first.
-- Murmur has no account, no tracking, and no server of its own. It goes online for downloads, for PC Pilot, and to open websites you ask for.
+- Murmur has no account, no tracking, and no server of its own. It goes online for downloads, to check with Hugging Face that its speech model is current, for PC Pilot, and to open websites you ask for.
 - To hear your hotkeys, it watches the keyboard all the time. It doesn't record what you type.
 
 ## If something's wrong
