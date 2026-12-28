@@ -74,7 +74,7 @@ class Local:
 
 SCREEN_WORDS = re.compile(r"\b(open|click|go to|find|search|play|download|upload|install|close|turn (on|off)|switch|"
                           r"set|change|fill|book|buy|order|send|post|email|message|type|screen|window|tab|browser|app|"
-                          r"website|file|folder|settings?|log ?in|scroll|move|copy|delete|rename)\b", re.I)
+                          r"website|file|folder|settings?|log ?in|scroll|move|copy|paste|screenshot|delete|rename)\b", re.I)
 HARD_WORDS = re.compile(r"\b(research|compare|analy[sz]e|spreadsheet|excel|report|every|all of|each|plan|edit (a|the|my) "
                         r"video|cad|fusion|blender|resolve|premiere|debug|budget|taxes?)\b", re.I)
 

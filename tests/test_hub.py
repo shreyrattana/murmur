@@ -1,0 +1,182 @@
+"""Murmur's main window, without showing it on screen."""
+import time
+import types
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QMessageBox, QToolButton
+
+from app import hub as H
+from app.config import DEFAULTS
+from app.hotkeys import HotkeyEngine
+
+qt = QApplication.instance() or QApplication([])
+
+
+class Store:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def stats(self):
+        return {"words": 1695, "wpm": 100, "saved_min": 90, "count": len(self.rows)}
+
+    def recent(self, limit, query=""):
+        return [r for r in self.rows if query.lower() in r[3].lower()][:limit]
+
+    def delete(self, rid):
+        self.rows = [r for r in self.rows if r[0] != rid]
+
+    def clear(self):
+        self.rows = []
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    monkeypatch.setattr(H, "input_devices", lambda: [(3, "Desk mic")])
+    did = []
+    ctl = types.SimpleNamespace(did=did, polisher=types.SimpleNamespace(models=lambda: ["qwen2.5:7b-instruct", "qwen3:8b"]),
+                                **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice", "dictate_hands_free")})
+    rows = [(i, 1.79e9 - i * 5000, a, t, "um " + t, "dictation") for i, (a, t) in
+            enumerate([("Claude", "first <b>thing</b>"), ("Spotify", "second"), ("Some Page - Google", "third")])]
+    h = H.Hub(dict(DEFAULTS, styles=dict(DEFAULTS["styles"]), dictionary=[], replacements=[], snippets=[]), Store(rows), ctl)
+    h.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    h.show()
+    yield h
+    h.hide()
+
+
+def spin(seconds, until=lambda: False):
+    end = time.time() + seconds
+    while time.time() < end and not until():
+        qt.processEvents()
+        time.sleep(0.005)
+    return until()
+
+
+def texts(w):
+    qt.processEvents()
+    qt.processEvents()
+    return [x.text() for x in w.findChildren(QLabel) if x.isVisibleTo(w)]
+
+
+def test_home_shows_stats_history_and_keys(hub):
+    page = hub.stack.widget(0)
+    t = texts(page)
+    assert "1,695" in t and "1.5" in t and "hours saved" in t and any(x.startswith("Welcome back, ") for x in t)
+    assert "first <b>thing</b>" in t and "Claude" in t and "PC Pilot" in t  # what was said is never treated as formatting
+    hub.search.setText("second")
+    t = texts(page)
+    assert "second" in t and "third" not in t
+    hub.search.setText("zzz")
+    assert any("Nothing in your history matches" in x for x in texts(page))
+
+
+def test_copy_delete_and_clear(hub, monkeypatch):
+    entry = hub._entry(*hub.store.rows[0])
+    copy, more = entry.findChildren(QToolButton)
+    copy.click()
+    assert QApplication.clipboard().text() == "first <b>thing</b>"
+    more.menu().actions()[0].trigger()
+    assert QApplication.clipboard().text() == "um first <b>thing</b>"
+    more.menu().actions()[1].trigger()
+    assert [r[0] for r in hub.store.rows] == [1, 2]
+    answers = [QMessageBox.Cancel, QMessageBox.Yes]
+    monkeypatch.setattr(H.QMessageBox, "question", lambda *a: answers.pop(0))
+    hub._clear_history()
+    assert len(hub.store.rows) == 2  # asking first, and Cancel means cancel
+    hub._clear_history()
+    assert hub.store.rows == []
+
+
+def test_shortcut_list():
+    s = dict(DEFAULTS)
+    assert [(n, k) for n, k, _ in H.shortcuts(s)][:5] == [
+        ("Dictate", ["Alt", "C"]), ("Hands-free", ["Alt", "C", "C"]), ("Command mode", ["Ctrl", "Alt", "C"]),
+        ("Assistant", ["Alt", "V"]), ("PC Pilot", ["Alt", "X"])]
+    s.update(hotkey="ctrl+windows", pilot_hotkey="")
+    rows = {n: k for n, k, _ in H.shortcuts(s)}
+    assert rows["Hands-free"] == ["Ctrl", "Win", "twice"] and rows["Command mode"][0] == "Alt" and "PC Pilot" not in rows
+
+
+def test_settings_save_and_update_the_home_page(hub):
+    saved = []
+    hub.settings_changed.connect(saved.append)
+    page = hub.stack.widget(5)
+    box = {c.itemData(0) if c.itemData(0) is not None else "mic": c for c in page.findChildren(QComboBox)}
+    box["alt+c"].setCurrentIndex(box["alt+c"].findData("right ctrl"))
+    assert hub.settings["hotkey"] == "right ctrl" and "Right Ctrl" in texts(hub.stack.widget(0))
+    box["af_heart"].setCurrentIndex(2)
+    box["mic"].setCurrentIndex(1)
+    assert hub.settings["voice"] == "am_michael" and hub.ctl.did == ["try_voice"] and hub.settings["mic_device"] == 3
+    switch = next(c for c in page.findChildren(QCheckBox) if "Windows starts" in c.text())
+    switch.click()
+    assert hub.settings["launch_at_startup"] is True and saved == ["hotkey", "voice", "mic_device", "launch_at_startup"]
+    every = {"hotkey", "agent_hotkey", "pilot_hotkey", "mic_device", "language", "whisper_model", "ollama_model",
+             "ollama_keep_alive", "voice", "email_app"}
+    assert len(page.findChildren(QComboBox)) == len(every) and len(page.findChildren(QCheckBox)) == 6
+
+
+def test_status(hub):
+    for text, want, warned in (("Loading large-v3-turbo…\nChecking Ollama…", "Getting ready", False),
+                               ("large-v3-turbo ready on GPU\nCleanup: qwen2.5:7b-instruct ready", "Ready", False),
+                               ("large-v3-turbo ready on GPU\nCleanup: Ollama is not running", "Needs attention", True),
+                               ("large-v3-turbo ready on GPU\nCleanup: qwen2.5:7b-instruct ready", "Ready", False)):
+        hub.set_status(text)
+        assert hub.status.accessibleName() == want and hub.notice.isVisibleTo(hub) == warned
+        assert text in hub.status.toolTip()
+        if warned:
+            assert "Ollama is not running" in hub.notice_text.text()
+
+
+def test_sidebar_opens_and_remembers(hub):
+    home = hub.nav.button(0)
+    assert home.text() == "" and home.toolTip() == "Home" and hub.side.width() == 62
+    hub.rail[0][0].click()
+    assert home.text().strip() == "Home" and hub.side.width() == 196 and hub.settings["sidebar_open"] is True
+    hub.rail[0][0].click()
+    assert home.text() == "" and hub.settings["sidebar_open"] is False
+
+
+def test_days_and_search(hub):
+    now = time.time()
+    hub.store.rows = [(1, now, "Claude", "one", "", "dictation"), (2, now - 86400, "Claude", "two", "", "agent"),
+                      (3, 1.6e9, "Pythonw", "three", "", "command")]
+    hub.refresh()
+    t = texts(hub.stack.widget(0))
+    assert hub.first_day.text() == "TODAY" and "YESTERDAY" in t and "SEPTEMBER 13, 2020" in t
+    assert "Assistant" in t and "Command" in t
+    hub.find.click()
+    assert hub.search.isVisibleTo(hub)
+    hub.search.setText("two")
+    assert hub.first_day.text() == "YESTERDAY" and "one" not in texts(hub.stack.widget(0))
+    hub.find.click()
+    assert not hub.search.isVisibleTo(hub) and hub.first_day.text() == "TODAY"  # closing it shows everything again
+
+
+def test_navigation_and_start(hub):
+    for i in range(6):
+        hub.nav.button(i).click()
+        assert hub.stack.currentIndex() == i and hub.nav.checkedId() == i
+    hub.start.click()
+    assert spin(2, lambda: hub.ctl.did == ["dictate_hands_free"]) and hub.isMinimized()
+
+
+def test_start_button_is_the_same_as_double_tapping():
+    e = HotkeyEngine(dict(DEFAULTS))
+    got = []
+    e.started.connect(lambda m: got.append(m))
+    e.locked.connect(lambda: got.append("locked"))
+    e.finished.connect(lambda m: got.append("done " + m))
+    e.start_hands_free()
+    e.start_hands_free()  # a second click does nothing
+    e._really_down = lambda t: True
+    ev = lambda n, d: e._on_event(types.SimpleNamespace(name=n, event_type=d, scan_code=1))
+    ev("alt", "down"), ev("c", "down")
+    assert got == ["dictate", "locked", "done dictate"]
+
+
+def test_long_history_opens_quickly(hub):
+    hub.store.rows = [(i, 1.79e9 - i, "Claude", f"line {i} " * 12, "x", "dictation") for i in range(150)]
+    t = time.time()
+    hub.refresh()
+    assert time.time() - t < 1.0

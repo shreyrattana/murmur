@@ -27,6 +27,8 @@ How to work
 - Group obvious steps together, such as click, type, press Return. After each group you get a fresh screenshot: check \
 that it worked before you go on. If it didn't, try another way, not the same step again.
 - Use zoom to read small text. Use keyboard shortcuts when they are quicker.
+- To put part of the screen into a document as a picture (a question, diagram, chart or photo), use save_picture, then \
+paste_picture where it belongs. Save every picture you need first, then switch to the document and paste them all.
 - Requests are usually spoken, so names can be misheard. If a name makes no sense or isn't installed, go by the rest \
 of the request and pick the obvious match (someone asking for a song means their music app). Mention it at the end. Only \
 ask when you truly can't tell.
@@ -73,6 +75,22 @@ ASK_USER = _tool("ask_user", "Ask the user a question, or ask them to do a step 
                  question="One short, clear question or request")
 ESCALATE = _tool("escalate", "Hand this task to a stronger model. Use it when you are stuck or the task needs more "
                  "judgement than you can give it.", progress="What is done, what is left, and what went wrong")
+SAVE_PICTURE = {
+    "name": "save_picture", "description": "Cut out part of the screen and keep it as a numbered picture, in full detail, "
+    "ready for paste_picture. You get the picture back: check that nothing is cut off and nothing extra is in it, and "
+    "save it again if it's wrong. If something doesn't fit on the screen, save it in parts.",
+    "input_schema": {"type": "object", "properties": {
+        "region": {"type": "array", "items": {"type": "integer"}, "description": "[x0, y0, x1, y1] in the latest full "
+                   "screenshot, not in a zoomed picture. Leave a small margin around it."},
+        "about": {"type": "string", "description": "What it shows, in a few words, e.g. question 12"}},
+        "required": ["region", "about"], "additionalProperties": False}}
+PASTE_PICTURE = {
+    "name": "paste_picture", "description": "Paste a saved picture where the text cursor is, in the window that has the "
+    "keyboard. Click the right spot first. Press Return between pictures so each gets its own line.",
+    "input_schema": {"type": "object", "properties": {
+        "number": {"type": "integer", "description": "The number save_picture gave it"}},
+        "required": ["number"], "additionalProperties": False}}
+PICTURES = (SAVE_PICTURE, PASTE_PICTURE)
 CUSTOM = {t["name"]: next(iter(t["input_schema"]["properties"])) for t in (OPEN_APP, OPEN_URL, ASK_USER, ESCALATE)}
 
 
@@ -117,6 +135,7 @@ class Runner:
         self._lock = threading.Lock()
         self.cost = 0.0
         self.allowance = settings.task_cap
+        self.pictures: list[tuple[str, str]] = []  # saved this task, as (what it shows, png)
 
     def add(self, text: str) -> None:
         """Something the user said while we were working. Claude sees it on its next turn."""
@@ -135,9 +154,10 @@ class Runner:
             return self._run(task, choice, lesson)
         finally:
             self.desktop.give_back()
+            self.desktop.clip.give_back()
 
     def _run(self, task: str, choice: str, lesson: Lesson | None) -> Result:
-        self.cost, self.allowance = 0.0, self.s.task_cap
+        self.cost, self.allowance, self.pictures = 0.0, self.s.task_cap, []
         self.gate.new_task()
         with self._lock:
             self._extra = []
@@ -295,7 +315,7 @@ class Runner:
     def _drive(self, client, m: Model, task: str, handoff: str) -> Result:
         self.ui.log("model", m.label)
         can_escalate = m.tier != LADDER[-1]
-        tools = [{"type": "computer_toolset_20260801"}, OPEN_APP, OPEN_URL, ASK_USER] + [ESCALATE] * can_escalate
+        tools = [{"type": "computer_toolset_20260801"}, OPEN_APP, OPEN_URL, ASK_USER, *PICTURES] + [ESCALATE] * can_escalate
         system = [{"type": "text", "text": SYSTEM + (ESCALATE_NOTE if can_escalate else ""),
                    "cache_control": {"type": "ephemeral"}}]
         apps = ", ".join(pick_known([a[0] for a in self.desktop.apps()]))
@@ -303,6 +323,9 @@ class Runner:
         if handoff:
             first += ("\n\nA quicker model started on this and handed over. Its notes may be wrong, so check the "
                       f"screen first:\n{handoff}")
+            if self.pictures:
+                kept = ", ".join(f"{i} ({about})" for i, (about, _) in enumerate(self.pictures, 1))
+                first += f"\n\nPictures already saved, ready to paste: {kept}."
         messages: list[Any] = [{"role": "user", "content": first}]
         recent: list[str] = []
 
@@ -357,7 +380,7 @@ class Runner:
                     args = c.input if isinstance(c.input, dict) else {}
                     out = self._do(c.name, args, on_screen)
                     seen = on_screen and c.name == "screenshot"
-                    acted = acted or c.name not in ("screenshot", "zoom", "ask_user", "cursor_position")
+                    acted = acted or c.name not in ("screenshot", "zoom", "ask_user", "cursor_position", "save_picture")
                     r["content"] = out
                 except ActionError as e:
                     failed = True
@@ -365,7 +388,8 @@ class Runner:
             results.append(r)
         # Always finish on a current picture, which saves Claude a round trip to ask for one.
         last = results[-1]
-        if acted and not seen and last.get("toolset_name") and not last.get("is_error"):
+        shows = last.get("toolset_name") or calls[-1].name == "paste_picture"
+        if acted and not seen and shows and not last.get("is_error"):
             time.sleep(self.settle)
             body = last["content"]
             last["content"] = (body if isinstance(body, list) else [{"type": "text", "text": body}]) + [self._picture()]
@@ -378,7 +402,9 @@ class Runner:
         self._check_stop()
         d = self.desktop
         self._yield_to_user()
-        if not on_screen:
+        if name == "paste_picture" and not (type(a.get("number")) is int and 1 <= a["number"] <= len(self.pictures)):
+            raise ActionError(f"There is no picture with that number. {len(self.pictures)} saved so far.")
+        if not on_screen and name not in ("save_picture", "paste_picture"):
             field = CUSTOM.get(name)
             if not field or not isinstance(a.get(field), str) or not a[field].strip():
                 raise ActionError(f"{name} was called without a valid {field or 'input'}.")
@@ -448,6 +474,13 @@ class Runner:
             d.open_url(a["url"])
             time.sleep(2.0 if self.settle else 0)
             return [{"type": "text", "text": "Opened it in the browser."}, self._picture()]
+        if name == "save_picture":
+            full, small = d.cut_out(a.get("region"))
+            self.pictures.append((str(a.get("about", ""))[:80], full))
+            return [{"type": "text", "text": f"Saved as picture {len(self.pictures)}."}, _image(small)]
+        if name == "paste_picture":
+            d.paste_picture(self.pictures[a["number"] - 1][1])
+            return "Pasted."
         raise ActionError(f"There is no tool called {name}.")
 
     def _screen(self, name: str, a: dict, points):
@@ -515,5 +548,6 @@ def describe(name: str, a: dict, target: str = "") -> str:
         "type": f'Typing "{text[:60]}{"…" if len(text) > 60 else ""}"', "key": f"Pressing {text}",
         "hold_key": f"Holding {text}", "scroll": f"Scrolling {a.get('scroll_direction', '')}",
         "open_app": f"Opening {a.get('name', '')}", "open_url": f"Opening {re.sub(r'^https?://(www.)?', '', str(a.get('url', ''))).split('/')[0]}",
+        "save_picture": f"Cutting out {a.get('about') or 'a picture'}", "paste_picture": f"Pasting picture {a.get('number')}",
         "left_click_drag": "Dragging", "mouse_move": "Moving the mouse",
     }.get(name, name.replace("_", " ").replace("left click", "clicking").capitalize())

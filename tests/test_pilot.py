@@ -190,6 +190,8 @@ class FakeBoard(ui.QObject):
         self.closed.emit()
 
     def __getattr__(self, name):
+        if name == "warm_up":
+            return lambda: None
         if name not in ("lesson_done", "follow_up", "hold"):
             raise AttributeError(name)
         return lambda *a: self.did.append((name, *a) if a else name)

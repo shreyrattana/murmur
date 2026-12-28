@@ -139,3 +139,16 @@ def test_stop_and_adding_mid_lesson(tutor):
     ui.lesson = lambda s: (ui.logs.append(("lesson", s)), len(sent) == 1 and r.add("simpler please"))
     assert r.run("explain").status == "done" and said() == ["one", "simpler"]
     assert "simpler please" in sent[1]["messages"][-1]["content"][-1]["text"]
+
+
+@pytest.mark.parametrize("text", [
+    "screenshot the diagram on page 12 and put it in a word doc",
+    "copy the diagram from my textbook into the doc",
+    "find the torque questions in my textbook, screenshot them and paste them into word",
+])
+def test_copying_a_picture_is_a_job_not_a_lesson(text):
+    assert not wants_lesson(text)
+
+
+def test_asking_about_a_screenshot_is_still_a_lesson():
+    assert wants_lesson("explain this screenshot") and wants_lesson("draw a diagram of a pulley")

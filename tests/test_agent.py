@@ -14,11 +14,19 @@ from pilot.router import Route
 from pilot.safety import ALLOW, Verdict
 
 
+class FakeClip:
+    returned = False
+
+    def give_back(self):
+        self.returned = True
+
+
 class FakeDesktop:
     scale, view, at, left = 2.0, (1280, 720), None, (5, 5)
 
     def __init__(self):
         self.did, self.shots, self.returned, self.spots = [], 0, False, [(5, 5)]
+        self.cuts, self.clip = 0, FakeClip()
 
     def to_screen(self, xy):
         if xy[0] >= 1280:
@@ -40,6 +48,10 @@ class FakeDesktop:
 
     def zoom(self, region):
         return "em9vbQ=="
+
+    def cut_out(self, region):
+        self.cuts += 1
+        return f"full{self.cuts}", "c21hbGw="
 
     def find_app(self, name):
         return ("Spotify", "spotify!app") if name.lower() == "spotify" else None
@@ -134,7 +146,7 @@ def test_request_shape_haiku_then_done(rig):
     assert (out.status, out.text, out.tier) == ("done", "All set.", "haiku")
     b = sent[0]["body"]
     assert b["tools"][0] == {"type": "computer_toolset_20260801"}
-    assert [t.get("name") for t in b["tools"][1:]] == ["open_app", "open_url", "ask_user", "escalate"]
+    assert [t.get("name") for t in b["tools"][1:]] == ["open_app", "open_url", "ask_user", "save_picture", "paste_picture", "escalate"]
     assert "thinking" not in b and "fallbacks" not in b and "anthropic-beta" not in sent[0]["headers"]
     assert "temperature" not in b and "tool_choice" not in b
     first = results(sent, 1)[0]
@@ -309,3 +321,40 @@ def test_pointer_goes_first_and_steps_name_the_button(rig):
     r.run("x")
     kinds = [k for k in ui.logs if k[0] in ("glide", "do")]
     assert kinds == [("glide", (20, 40)), ("do", "Clicking Play")]
+
+
+def test_pictures_are_saved_then_pasted(rig):
+    area = [100, 100, 500, 200]
+    r, sent, desk, ui, gate = rig([
+        reply(use("save_picture", "a", computer=False, region=area, about="question 3"),
+              use("save_picture", "b", computer=False, region=area, about="question 7")),
+        reply(use("paste_picture", "c", computer=False, number=1), use("key", "d", text="Return"),
+              use("paste_picture", "e", computer=False, number=2)),
+        reply(text("Both are in the document."), stop="end_turn")])
+    assert r.run("screenshot the questions into word").status == "done"
+    saved = results(sent, 1)
+    assert [x["content"][0]["text"] for x in saved] == ["Saved as picture 1.", "Saved as picture 2."]
+    assert saved[0]["content"][1]["source"]["data"] == "c21hbGw=" and desk.shots == 1  # only the look after pasting: saving changes nothing on screen
+    assert desk.did == [("paste_picture", ("full1",)), ("key", ("Return", 1)), ("paste_picture", ("full2",))]
+    pasted = results(sent, 2)
+    assert pasted[0]["content"] == "Pasted." and pasted[2]["content"][1]["type"] == "image"  # one look at the end
+    assert ("do", "Cutting out question 3") in ui.logs and ("do", "Pasting picture 2") in ui.logs
+    assert gate.asked.count("paste_picture") == 2 and desk.clip.returned
+
+
+@pytest.mark.parametrize("number", [0, 2, -1, "1", True, None])
+def test_only_a_saved_picture_can_be_pasted(rig, number):
+    r, sent, desk, *_ = rig([reply(use("save_picture", computer=False, region=[1, 1, 9, 9], about="x")),
+                             reply(use("paste_picture", computer=False, number=number)), reply(text("ok"), stop="end_turn")])
+    r.run("x")
+    bad = results(sent, 2)[0]
+    assert bad["is_error"] and "1 saved so far" in bad["content"] and not desk.did
+
+
+def test_saved_pictures_survive_a_handover_but_not_a_new_task(rig):
+    r, sent, *_ = rig([reply(use("save_picture", computer=False, region=[1, 1, 9, 9], about="question 3")),
+                       reply(use("escalate", computer=False, progress="stuck")), reply(text("done"), stop="end_turn")])
+    r.run("x")
+    assert "ready to paste: 1 (question 3)" in sent[2]["body"]["messages"][0]["content"]
+    r.run("y")
+    assert r.pictures == []

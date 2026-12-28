@@ -8,13 +8,17 @@ TEACH = re.compile(
     r"\b(explain|teach|walk me through|draw|sketch|diagram|illustrate|derive|prove|solve|visuali[sz]e|help me understand|"
     r"(?:don'?t|do not) (?:get|understand)|show me (?:how|where|why|what)|where (?:do|can|should|would) i|which button|"
     r"how (?:do|does|did|come|is|are|can)|why (?:do|does|did|is|are|can'?t|would))\b", re.I)
-IN_APP = re.compile(r"\b(in|into|on|with|using) (ms |microsoft |google )?(paint|photoshop|illustrator|figma|canva|blender|fusion|"
+IN_APP = re.compile(r"\b(in|into|on|with|using) (?:an? |the |my )?(ms |microsoft |google )?(paint|photoshop|illustrator|figma|canva|blender|fusion|"
                     r"krita|gimp|onenote|word|powerpoint|excel|docs|slides|notepad|resolve)\b", re.I)
 SEES = re.compile(r"\b(this|that|these|those|here|screen|page|button|click|where|question|problem|graph|diagram|image|picture|"
                   r"error|highlighted|selected)\b", re.I)
 
+COPIES = re.compile(r"\b(screen ?shot|snip|crop|cut out|copy|paste)\b", re.I)
+
 
 def wants_lesson(task: str) -> bool:
+    if COPIES.search(task):  # here a diagram is a thing to copy, not something to draw
+        task = re.sub(r"\bdiagram\b", "", task, flags=re.I)
     drawing_in_app = re.search(r"\b(draw|sketch|diagram|illustrate)\b", task, re.I) and IN_APP.search(task)
     return bool(TEACH.search(task)) and not drawing_in_app
 

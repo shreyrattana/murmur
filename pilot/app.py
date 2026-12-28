@@ -15,12 +15,13 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 
 from . import keystore
 from .agent import Runner
-from .config import Settings
+from .config import DATA, Settings
 from .desktop import Desktop
 from .ledger import Ledger
 from .orb import Orb, Pointer, hide_from_capture
 from .router import SIMPLE
 from .safety import Gate, Inspector, Reader
+from .teach import wants_lesson
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetForegroundWindow.restype = wintypes.HWND
@@ -34,25 +35,28 @@ STOP_WORDS = re.compile(r"(please )?(stop(ped|s|ping)?|cancel|abort|never ?mind)
 CHOICES = [("Pick for me", "auto"), ("Local (free)", "local"), ("Haiku 5.5", "haiku"), ("Sonnet 5.6", "sonnet"),
            ("Opus 5.6", "opus")]
 STYLE = """
-* { font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 13px; color: #f0ede6; }
-QWidget#root { background: #17171a; }
+* { font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 14px; color: #1a1a1a; }
+QWidget#root { background: #f5f4f0; }
 QTextBrowser, QLineEdit, QDoubleSpinBox, QComboBox {
-  background: #212125; border: 1px solid #36363b; border-radius: 8px; padding: 7px; selection-background-color: #8a6420; }
-QLineEdit:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #ffc45c; }
-QComboBox QAbstractItemView { background: #212125; selection-background-color: #6b5226; }
-QCheckBox { spacing: 8px; padding: 6px 0; }
-QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #85827c; border-radius: 4px; background: #212125; }
-QCheckBox::indicator:checked { background: #ffc45c; border-color: #ffc45c; }
-QCheckBox::indicator:focus { border-color: #ffc45c; }
-QPushButton { background: #2c2c31; border: 1px solid #414147; border-radius: 8px; padding: 7px 14px; }
-QPushButton:hover { background: #37373d; }
-QPushButton:focus { border-color: #ffc45c; }
-QPushButton#go { background: #ffc45c; border-color: #ffc45c; color: #2a1c05; font-weight: 600; }
-QPushButton#go:hover { background: #ffd27f; }
-QLabel#dim { color: #a9a59d; }
+  background: #ffffff; border: 1px solid #dedacf; border-radius: 9px; padding: 8px; selection-background-color: #1a1a1a;
+  selection-color: #ffffff; }
+QLineEdit:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #1a1a1a; }
+QComboBox QAbstractItemView { background: #ffffff; selection-background-color: #eeebe3; selection-color: #1a1a1a; }
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox::down-arrow { image: url(%down%); width: 14px; height: 14px; }
+QCheckBox { spacing: 9px; padding: 6px 0; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #8a867c; border-radius: 4px; background: #ffffff; }
+QCheckBox::indicator:checked { background: #ffa946; border-color: #1a1a1a; }
+QCheckBox::indicator:focus { border-color: #1a1a1a; }
+QPushButton { background: #ffffff; border: 1px solid #dedacf; border-radius: 9px; padding: 8px 15px; }
+QPushButton:hover { background: #faf9f6; border-color: #c4bfb2; }
+QPushButton:focus { border-color: #1a1a1a; }
+QPushButton#go { background: #1a1a1a; border-color: #1a1a1a; color: #ffffff; font-weight: 600; }
+QPushButton#go:hover { background: #33322f; }
+QLabel#dim { color: #6f6c64; }
 """
-COLOURS = {"you": "#ffc45c", "model": "#a9a59d", "do": "#a9a59d", "say": "#cdc9c0", "note": "#ff9a7a", "wait": "#a9a59d",
-           "ask": "#ff9a7a", "done": "#f0ede6", "error": "#ff8a75"}
+COLOURS = {"you": "#1a1a1a", "model": "#6f6c64", "do": "#6f6c64", "say": "#4b4943", "note": "#a85f00", "wait": "#6f6c64",
+           "ask": "#a85f00", "done": "#1a1a1a", "error": "#b3261e"}
 
 
 class Bridge(QObject):
@@ -167,6 +171,8 @@ class Pilot(QObject):
             self.board.follow_up() if lesson else self.board.close_board()
         self.lesson, self.drawing = None, False
         self.follow_up = lesson is not None
+        if lesson or wants_lesson(task):
+            self._warm_up_board()
         self.stop.clear()
         self.panel.begin(task)
         self.orb.working("Working", heard=task)
@@ -221,14 +227,21 @@ class Pilot(QObject):
     def board_open(self) -> bool:
         return self.board is not None and self.board.isVisible()
 
-    def _draw(self, step: dict) -> None:
-        if self.stop.is_set():
-            return
+    def _have_board(self) -> bool:
         if self.board is None:
             self.board = self.get_board()
-            if self.board is None:
-                return
-            self.board.closed.connect(self._board_closed)
+            if self.board is not None:
+                self.board.closed.connect(self._board_closed)
+        return self.board is not None
+
+    def _warm_up_board(self) -> None:
+        """Claude needs a few seconds to write the first step. Get the voice ready meanwhile."""
+        if self._have_board():
+            self.board.warm_up()
+
+    def _draw(self, step: dict) -> None:
+        if self.stop.is_set() or not self._have_board():
+            return
         first = not self.drawing and not (self.follow_up and self.board_open())
         if not self.drawing:
             self.orb.rest()
@@ -375,7 +388,7 @@ class Panel(QWidget):
         self._cost = ""
         self.setObjectName("root")
         self.setWindowTitle("PC Pilot")
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(STYLE.replace("%down%", (DATA.parent / "ui" / "down.png").as_posix()))
         self.resize(430, 540)
         self.pages = QStackedWidget()
         outer = QVBoxLayout(self)

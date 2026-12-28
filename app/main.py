@@ -5,8 +5,8 @@ import os
 import sys
 import threading
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -16,33 +16,13 @@ from . import explain
 from .confirm import ConfirmCard
 from .config import ICON_PATH, Settings, log
 from .hotkeys import HotkeyEngine
-from .hub import Hub, hotkey_hints
+from .hub import Hub, keys_of
+from .look import make_icon
 from .overlay import Overlay
 from .store import Store
 from .transcriber import Transcriber
 
 IPC_NAME = "murmur-dictation-ipc"
-
-
-def make_icon(size=256):
-    pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    s = size / 256
-    p.setBrush(QColor("#17171A"))
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(QRectF(8 * s, 8 * s, 240 * s, 240 * s), 56 * s, 56 * s)
-    heights = [52, 104, 150, 96, 60]
-    colors = ["#FFFFFF", "#FFFFFF", "#A79BFF", "#FFFFFF", "#FFFFFF"]
-    w, gap = 22 * s, 16 * s
-    x = 128 * s - (5 * w + 4 * gap) / 2
-    for h, c in zip(heights, colors):
-        p.setBrush(QColor(c))
-        p.drawRoundedRect(QRectF(x, 128 * s - h * s / 2, w, h * s), w / 2, w / 2)
-        x += w + gap
-    p.end()
-    return pm
 
 
 class Controller(QObject):
@@ -107,9 +87,15 @@ class Controller(QObject):
         if self.board is None:
             try:
                 from .board import Board
-                self.board = Board()
+                self.board = Board(self.settings)
             except Exception:
                 log.exception("explainer board unavailable")
+
+    def try_voice(self):
+        from .voice import SAMPLE
+        self.make_board()
+        if self.board:
+            self.board.voice.say(SAMPLE)
 
     def _show_board(self, payload_json):
         import json as _json
@@ -288,6 +274,10 @@ class Controller(QObject):
         if self.pilot is None:
             self.on_ui("error", "")
         return self.pilot
+
+    def dictate_hands_free(self):
+        if not self.busy:
+            self.hotkeys.start_hands_free()
 
     def _lesson_board(self):
         self.make_board()
@@ -477,7 +467,7 @@ def run():
     server.newConnection.connect(on_ipc)
 
     tray = QSystemTrayIcon(icon)
-    tray.setToolTip("Murmur — hold " + hotkey_hints(settings["hotkey"], settings["agent_hotkey"])[0][0] + " to dictate")
+    tray.setToolTip("Murmur — hold " + " + ".join(keys_of(settings["hotkey"])) + " to dictate")
     menu = QMenu()
     a_open = QAction("Open Murmur")
     a_open.triggered.connect(show_hub)
@@ -496,6 +486,7 @@ def run():
 
     def restart():
         import subprocess
+        update_timer.stop()  # closing takes a moment, and one restart is enough
         if ctl.pilot:
             ctl.pilot.shutdown()
         ctl.hotkeys.uninstall()

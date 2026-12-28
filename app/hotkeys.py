@@ -115,6 +115,11 @@ class HotkeyEngine(QObject):
     def reset(self):
         self.state = "idle"
 
+    def start_hands_free(self):
+        """The Start button: the same as double-tapping the dictation key."""
+        if self.state == "idle" and self.enabled:
+            self._start(self.bindings[0], time.time(), locked=True)
+
     # ------------------------------------------------------------- helpers
     def _really_down(self, tok):
         vks = VK_FOR.get(tok)

@@ -15,6 +15,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .config import ROOT, log
+from .voice import Voice
 
 WEB = os.path.join(ROOT, "web")
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -40,53 +41,6 @@ def start_server():
     return srv.server_address[1]
 
 
-class Voice:
-    """Windows' built-in voice, spoken without blocking. Calls on_done when a line finishes."""
-
-    def __init__(self, on_done):
-        self.on_done = on_done
-        self.v = None
-        try:
-            import win32com.client
-            self.v = win32com.client.Dispatch("SAPI.SpVoice")
-            for tok in self.v.GetVoices():
-                if "Zira" in tok.GetDescription():
-                    self.v.Voice = tok
-            self.v.Rate = 1
-        except Exception:
-            log.exception("voice unavailable")
-        self.speaking = False
-        self.timer = QTimer()
-        self.timer.timeout.connect(self._poll)
-
-    def say(self, text):
-        if not self.v:
-            QTimer.singleShot(int(1000 + 380 * len(text.split())), self.on_done)
-            return
-        self.v.Speak(text, 1 | 2)  # async, cut off whatever was playing
-        self.speaking = True
-        self.timer.start(120)
-
-    def stop(self):
-        self.speaking = False
-        self.timer.stop()
-        if self.v:
-            try:
-                self.v.Speak("", 1 | 2)
-            except Exception:
-                pass
-
-    def _poll(self):
-        try:
-            done = self.v.Status.RunningState == 1
-        except Exception:
-            done = True
-        if done and self.speaking:
-            self.speaking = False
-            self.timer.stop()
-            self.on_done()
-
-
 class _Page(QWebEnginePage):
     message = Signal(str)
 
@@ -100,7 +54,7 @@ class _Page(QWebEnginePage):
 class Board(QWidget):
     closed = Signal()
 
-    def __init__(self):
+    def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.port = start_server()
@@ -122,7 +76,7 @@ class Board(QWidget):
         self.clicks = QTimer(self)
         self.clicks.timeout.connect(self._watch_clicks)
         self.muted = False
-        self.voice = Voice(lambda: self.js("Murmur.spoken()"))
+        self.voice = Voice(lambda: self.js("Murmur.spoken()"), settings)
         self.page.loadFinished.connect(self._loaded)
         self.page.load(QUrl(f"http://127.0.0.1:{self.port}/board.html"))
 
@@ -149,6 +103,9 @@ class Board(QWidget):
         if not self.isVisible():
             self.before = user32.GetForegroundWindow()
         payload = dict(payload, muted=self.muted)
+        if not lesson and not self.muted:
+            for st in payload.get("steps") or []:
+                self.voice.prepare(st.get("say") or "")
         self.js(f"Murmur.show({json.dumps(payload)})")
         self.show()
         self.raise_()
@@ -156,7 +113,13 @@ class Board(QWidget):
         self.view.setFocus()
 
     # ---- lessons from PC Pilot: steps arrive one at a time
+    def warm_up(self):
+        if not self.muted:
+            self.voice.warm_up()
+
     def lesson_step(self, step, first):
+        if not self.muted:
+            self.voice.prepare(step["say"])
         if first:
             self.present({"mode": "sketch", "title": step.get("title", ""), "steps": [step], "vw": step["vw"], "vh": step["vh"]})
         elif self.pending:

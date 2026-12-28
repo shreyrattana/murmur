@@ -48,8 +48,9 @@ There is no window. Hold Alt + X and an orb appears at the top of the screen. It
 - **Change your mind:** hold Alt + X while it works and say so, for example "no, the live version".
 - **Move the orb:** drag it to the top-left or top-right corner.
 - **See past steps and costs, or change settings:** right-click the orb, or use the tray menu.
+- **Copy pictures into a document:** ask it to screenshot something, for example "screenshot the torque questions in my textbook and put them in a Word doc". It cuts out just that part, in full detail, and pastes it. Whatever you had copied is put back afterwards.
 
-**Set up once:** click PC Pilot settings in Murmur's sidebar, then Settings, and paste a Claude API key from https://platform.claude.com/keys/api-keys. The key goes into Windows Credential Manager. Don't also save it as `ANTHROPIC_API_KEY`: Claude Code reads that and could start billing your API credits.
+**Set up once:** in Murmur's Settings, find PC Pilot and click Open activity and settings, then Settings, and paste a Claude API key from https://platform.claude.com/keys/api-keys. The key goes into Windows Credential Manager. Don't also save it as `ANTHROPIC_API_KEY`: Claude Code reads that and could start billing your API credits.
 
 ### Ask it to explain something
 Hold Alt + X and say "explain …", "solve …", "walk me through this graph" or "where do I click to …". Claude draws it step by step and reads it aloud.
@@ -57,6 +58,7 @@ Hold Alt + X and say "explain …", "solve …", "walk me through this graph" or
 - **Things on your screen** are marked right where they are. If it's only pointing at a button, click as normal and the drawing goes away.
 - **Ask about it:** hold Alt + X while it's open, for example "why does that arrow point up?". It carries on with the same drawing.
 - **Keys:** ← → step, Space pause, M mute, R replay, Esc close.
+- **Voice:** Kokoro, a natural voice that runs on this PC. Choose another in Settings → Voice for explanations.
 
 This uses Sonnet and your Claude credits. "Explain" with Alt + V still uses the free local version, which is much more basic. Claude can make mistakes too, so check anything important.
 
@@ -99,6 +101,6 @@ This uses Sonnet and your Claude credits. "Explain" with Alt + V still uses the 
 - Ollama running with `qwen2.5:7b-instruct` (Murmur starts Ollama itself if it isn't running)
 - An NVIDIA GPU makes it fast. It also runs on CPU with a smaller speech model (Settings → Speech model)
 
-Files: `data/` holds settings, history, models and `murmur.log` (check it if anything misbehaves). `app/` is Murmur, `pilot/` is PC Pilot, and `data/pilot/` holds its settings and spending.
+Files: `data/` holds settings, history, models and `murmur.log` (check it if anything misbehaves). `data/voice/` holds the voice (delete it and Murmur goes back to the Windows voice). `app/` is Murmur, `pilot/` is PC Pilot, and `data/pilot/` holds its settings and spending.
 
 Tests: `.venv\Scripts\python -m pytest tests`

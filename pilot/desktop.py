@@ -11,6 +11,8 @@ from ctypes import wintypes
 import mss
 from PIL import Image
 
+from .clipboard import Clipboard
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 VIEW_LONG_EDGE = 1280  # screenshots are sent at this width; zoom gives full detail
 
@@ -117,6 +119,7 @@ class Desktop:
         self.left = self.cursor()  # where the real pointer was when we last let go of it
         self._home: tuple[int, int] | None = None
         self.esc_at = 0.0  # when we last pressed Esc ourselves
+        self.clip = Clipboard()
 
     # coordinates
     def to_screen(self, xy) -> tuple[int, int]:
@@ -143,18 +146,38 @@ class Desktop:
     def screenshot(self) -> str:
         return _png(self.grab().resize(self.view, Image.LANCZOS))
 
-    def zoom(self, region) -> str:
-        if not isinstance(region, (list, tuple)) or len(region) != 4:
-            raise ActionError("zoom needs [x0, y0, x1, y1].")
+    def _box(self, region) -> tuple[int, int, int, int]:
+        """[x0, y0, x1, y1] in a screenshot -> the same area in screen pixels."""
         vw, vh = self.view
-        x0, x1 = sorted((min(max(int(region[0]), 0), vw), min(max(int(region[2]), 0), vw)))
-        y0, y1 = sorted((min(max(int(region[1]), 0), vh), min(max(int(region[3]), 0), vh)))
+        try:
+            left, top, right, bottom = (int(v) for v in region)
+        except (TypeError, ValueError):
+            raise ActionError("The area must be [x0, y0, x1, y1].") from None
+        x0, x1 = sorted(min(max(x, 0), vw) for x in (left, right))
+        y0, y1 = sorted(min(max(y, 0), vh) for y in (top, bottom))
         if x1 - x0 < 4 or y1 - y0 < 4:
-            raise ActionError("That zoom area is too small.")
+            raise ActionError("That area is too small.")
         s = self.scale
-        img = self.grab((int(x0 * s), int(y0 * s), min(self.width, int(x1 * s)), min(self.height, int(y1 * s))))
-        k = min(vw / img.width, vh / img.height)
+        return int(x0 * s), int(y0 * s), min(self.width, int(x1 * s)), min(self.height, int(y1 * s))
+
+    def zoom(self, region) -> str:
+        img = self.grab(self._box(region))
+        k = min(self.view[0] / img.width, self.view[1] / img.height)
         return _png(img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS))
+
+    def cut_out(self, region) -> tuple[str, str]:
+        """Part of the screen as a picture: in full detail to keep, and at screenshot size to check."""
+        img = self.grab(self._box(region))
+        small = (max(1, round(img.width / self.scale)), max(1, round(img.height / self.scale)))
+        return _png(img), _png(img.resize(small, Image.LANCZOS))
+
+    def paste_picture(self, png: str) -> None:
+        if not self.clip.put(base64.b64decode(png)):
+            raise ActionError("Another app is holding the clipboard. Try again.")
+        self.key("ctrl+v")
+        time.sleep(0.5)  # let the app start pasting, then wait until it has finished
+        user32.SendMessageTimeoutW(user32.GetForegroundWindow(), 0, 0, 0, 0x2, 5000, None)
+        time.sleep(0.2)
 
     # mouse
     def move(self, pt: tuple[int, int]) -> None:

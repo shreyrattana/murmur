@@ -164,3 +164,29 @@ def test_settings_survive_bad_files(tmp_path):
     assert Settings.load(p).month_cap == 100
     p.write_text('{"month_cap": 20, "unknown": 1}')
     assert Settings.load(p).month_cap == 20
+
+
+def test_cutting_out_a_picture(monkeypatch):
+    import base64
+    import io
+    from PIL import Image
+    from pilot.desktop import Desktop
+    d, asked = Desktop(), []
+    monkeypatch.setattr(d, "width", 2560); monkeypatch.setattr(d, "height", 1440)
+    monkeypatch.setattr(d, "scale", 2.0); monkeypatch.setattr(d, "view", (1280, 720))
+    monkeypatch.setattr(d, "grab", lambda box: asked.append(box) or Image.new("RGB", (box[2] - box[0], box[3] - box[1])))
+    size = lambda b: Image.open(io.BytesIO(base64.b64decode(b))).size
+    full, small = d.cut_out([500, 200, 100, 100])  # corners in either order
+    assert asked == [(200, 200, 1000, 400)] and size(full) == (800, 200) and size(small) == (400, 100)
+    d.cut_out([-50, 600, 5000, 900])
+    assert asked[-1] == (0, 1200, 2560, 1440)  # stays on the screen
+    for bad in (None, [1, 2, 3], ["a", 1, 2, 3], [5, 5, 6, 6], 7):
+        with pytest.raises(ActionError):
+            d.cut_out(bad)
+
+
+@pytest.mark.parametrize("app, title, says", [("winword.exe", "Doc1 - Word", "allow"), ("1password.exe", "Vault", "block")])
+def test_pasting_a_picture_follows_the_rules(app, title, says):
+    gate = Gate(NS(focused=lambda: Target("Page", "EditControl", app, title, 1), at=None), own_pid=99)
+    assert gate.check("paste_picture", {"number": 1}, []).action == says
+    assert gate.check("save_picture", {}, []).action == "allow"

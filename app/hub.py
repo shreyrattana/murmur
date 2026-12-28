@@ -1,65 +1,17 @@
 """The main Murmur window."""
 import datetime
+import getpass
 
-import os
-
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QPushButton, QScrollArea,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
 from .audio import input_devices
-from .config import DATA, HOTKEY_PRESETS, ICON_PATH, LANGUAGES, WHISPER_MODELS
-
-STYLE = """
-* { font-family: 'Segoe UI Variable Text', 'Segoe UI'; color: #1B1B1F; }
-QMainWindow, #page { background: #F6F5F1; }
-#sidebar { background: #EDEBE5; border-right: 1px solid #E1DED6; }
-#brand { font-size: 19px; font-weight: 700; padding: 4px 6px 14px 6px; }
-#nav { background: transparent; border: none; outline: none; font-size: 14px; }
-#nav::item { padding: 9px 12px; border-radius: 8px; margin: 1px 0; color: #45443F; }
-#nav::item:selected { background: #FFFFFF; color: #1B1B1F; font-weight: 600; }
-#nav::item:hover:!selected { background: #E4E1DA; }
-#status { color: #77756E; font-size: 11px; padding: 6px; }
-#h1 { font-size: 26px; font-weight: 700; }
-#sub { color: #6B6A66; font-size: 13px; }
-#card { background: #FFFFFF; border: 1px solid #E6E3DC; border-radius: 12px; }
-#statnum { font-size: 26px; font-weight: 700; }
-#statlbl { color: #6B6A66; font-size: 12px; }
-#hint { background: #17171A; border-radius: 12px; }
-#hint QLabel { color: #EDEDF0; font-size: 13px; }
-#hintkey { background: #2C2C33; border: 1px solid #3A3A43; border-radius: 6px; padding: 2px 8px;
-           font-weight: 600; color: #FFFFFF; }
-#rowtext { font-size: 14px; }
-#rowmeta { color: #8A8882; font-size: 11px; }
-#section { font-size: 15px; font-weight: 650; margin-top: 8px; }
-QLineEdit, QPlainTextEdit, QComboBox { background: #FFFFFF; border: 1px solid #DCD9D1; border-radius: 8px;
-    padding: 7px 10px; font-size: 13px; selection-background-color: #5B4BDB; }
-QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 1px solid #5B4BDB; }
-QComboBox::drop-down { border: none; width: 24px; }
-QComboBox QAbstractItemView { background: #FFFFFF; border: 1px solid #DCD9D1; selection-background-color: #ECE9FF;
-    selection-color: #1B1B1F; padding: 4px; }
-QPushButton { background: #FFFFFF; border: 1px solid #DCD9D1; border-radius: 8px; padding: 7px 14px; font-size: 13px; }
-QPushButton:hover { background: #F1EFEA; }
-QPushButton#primary { background: #5B4BDB; border: 1px solid #5B4BDB; color: #FFFFFF; font-weight: 600; }
-QPushButton#primary:hover { background: #4E3FCB; }
-QPushButton#ghost { background: transparent; border: none; color: #8A8882; padding: 4px 8px; }
-QPushButton#ghost:hover { color: #1B1B1F; background: #EFEDE8; }
-QPushButton#choice { border-radius: 10px; padding: 0; }
-QPushButton#choice:checked { border: 2px solid #5B4BDB; background: #F4F2FF; }
-#choicetitle { font-size: 13px; font-weight: 600; background: transparent; }
-#choiceex { font-size: 12px; color: #6B6A66; background: transparent; }
-QCheckBox { font-size: 13px; spacing: 10px; }
-QCheckBox::indicator { width: 36px; height: 20px; image: url(%SWOFF%); }
-QCheckBox::indicator:checked { image: url(%SWON%); }
-QScrollArea { border: none; background: transparent; }
-QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: #D3D0C8; border-radius: 4px; min-height: 30px; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-"""
+from .config import HOTKEY_PRESETS, ICON_PATH, LANGUAGES, WHISPER_MODELS
+from .look import FAINT, INK, Banner, Caps, app_name, card, icon, label, mark, picture, quiet_title_bar, rule, stylesheet, tool
 
 STYLE_CHOICES = [
     ("formal", "Formal", "Hey, are you free for lunch tomorrow? Let's do 12 if that works."),
@@ -79,79 +31,68 @@ def _pretty(tok):
             "right alt": "Right Alt"}.get(tok, tok.upper() if len(tok) == 1 else tok.title())
 
 
-def hotkey_hints(hotkey, agent_hotkey="alt+v", pilot_hotkey="alt+x"):
-    toks = [t.strip() for t in hotkey.split("+") if t.strip()]
-    mods = {"ctrl", "shift", "alt", "windows", "right ctrl", "right alt"}
-    hk = " + ".join(_pretty(t) for t in toks)
-    if toks[-1] not in mods:
-        hands = " + ".join(_pretty(t) for t in toks[:-1]) + f" + double-tap {_pretty(toks[-1])}"
-    else:
-        hands = f"{hk}  twice"
-    cmd = "Ctrl" if "alt" in toks else "Alt"
-    return [
-        (hk, "Hold, speak, let go. Text appears where your cursor is."),
-        (hands, f"Hands-free. Talk as long as you like, then press {hk} to stop and paste. Esc cancels."),
-        (f"{cmd} + {hk}", "Command mode. Select text and say what to change, or ask for new text."),
-        (" + ".join(_pretty(t) for t in agent_hotkey.split("+")),
-         "Assistant. Hold and say what to do: open apps, search, play music, write emails…"),
-        (" + ".join(_pretty(t) for t in pilot_hotkey.split("+")) if pilot_hotkey else "",
-         "PC Pilot. Hold and say a bigger job, or ask it to explain something and it draws it for you." if pilot_hotkey else ""),
-        ("Alt + Shift + Z", "Paste your last dictation again."),
+def keys_of(hotkey):
+    return [_pretty(t.strip()) for t in hotkey.split("+") if t.strip()]
+
+
+def shortcuts(settings):
+    """[(name, keys, what it does)] for the shortcuts that are switched on."""
+    talk = keys_of(settings["hotkey"])
+    letter = settings["hotkey"].split("+")[-1].strip() not in ("ctrl", "shift", "alt", "windows", "right ctrl", "right alt")
+    command = "Ctrl" if "Alt" in talk else "Alt"
+    rows = [
+        ("Dictate", talk, "Hold, speak, let go. The text appears where your cursor is."),
+        ("Hands-free", talk + [talk[-1] if letter else "twice"], "Double-tap, talk as long as you like, then press it again to paste. Esc cancels."),
+        ("Command mode", [command] + talk, "Select text and say what to change, or ask for new text."),
+        ("Assistant", keys_of(settings["agent_hotkey"]), "Hold and say what to do: open apps, search, play music, write emails."),
+        ("PC Pilot", keys_of(settings["pilot_hotkey"]), "Hold and say a bigger job, or ask it to explain something and it draws it for you."),
+        ("Paste last", keys_of(settings["paste_last_hotkey"]), "Paste your last dictation again."),
     ]
+    return [r for r in rows if r[1]]
 
 
-def _switch_images():
-    d = os.path.join(DATA, "ui")
-    os.makedirs(d, exist_ok=True)
-    paths = {}
-    for state, track in (("on", "#5B4BDB"), ("off", "#CFCBC2")):
-        pm = QPixmap(72, 40)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(track))
-        p.drawRoundedRect(QRectF(0, 0, 72, 40), 20, 20)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(36 if state == "on" else 4, 4, 32, 32))
-        p.end()
-        path = os.path.join(d, f"switch_{state}.png")
-        pm.save(path)
-        paths[state] = path.replace("\\", "/")
-    return paths
-
-
-def label(text, name=None, wrap=False):
-    l = QLabel(text)
-    if name:
-        l.setObjectName(name)
-    l.setWordWrap(wrap)
-    return l
-
-
-def card():
-    f = QFrame()
-    f.setObjectName("card")
-    return f
-
-
-def scroll_page(inner_layout_builder):
+def scroll_page(fill, width=1046):
+    """A page that scrolls, with its content in a centred column."""
     page = QWidget()
     page.setObjectName("page")
     outer = QVBoxLayout(page)
-    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setContentsMargins(1, 1, 1, 1)
     sa = QScrollArea()
     sa.setWidgetResizable(True)
-    body = QWidget()
-    body.setObjectName("page")
-    lay = QVBoxLayout(body)
-    lay.setContentsMargins(36, 30, 36, 30)
+    sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    inner = QWidget()
+    inner.setObjectName("page")
+    row = QHBoxLayout(inner)
+    row.setContentsMargins(28, 0, 18, 0)
+    column = QWidget()
+    column.setObjectName("page")
+    column.setMaximumWidth(width)
+    lay = QVBoxLayout(column)
+    lay.setContentsMargins(0, 38, 0, 34)
     lay.setSpacing(14)
-    inner_layout_builder(lay)
+    fill(lay)
     lay.addStretch(1)
-    sa.setWidget(body)
+    row.addStretch(1)
+    row.addWidget(column, 1000)
+    row.addStretch(1)
+    sa.setWidget(inner)
     outer.addWidget(sa)
     return page
+
+
+def heading(lay, title, about):
+    lay.addWidget(label(title, "h1"))
+    lay.addWidget(label(about, "sub", wrap=True))
+    lay.addSpacing(8)
+
+
+def day_name(day):
+    today = datetime.date.today()
+    if day == today:
+        return "TODAY"
+    if day == today - datetime.timedelta(days=1):
+        return "YESTERDAY"
+    return f"{day:%B} {day.day}".upper() + (f", {day.year}" if day.year != today.year else "")
 
 
 class ListEditor(QWidget):
@@ -227,7 +168,7 @@ class ListEditor(QWidget):
         for i, it in enumerate(self.items):
             row = card()
             h = QHBoxLayout(row)
-            h.setContentsMargins(14, 8, 8, 8)
+            h.setContentsMargins(16, 9, 9, 9)
             if self.two:
                 h.addWidget(label(it[0], "rowtext"), 1)
                 h.addWidget(label("→", "rowmeta"))
@@ -241,8 +182,22 @@ class ListEditor(QWidget):
             self.rows.addWidget(row)
 
 
+def dot(colour):
+    """A small status light."""
+    pm = QPixmap(36, 36)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(colour))
+    p.drawEllipse(QRectF(10, 10, 16, 16))
+    p.end()
+    return QIcon(pm)
+
+
 class Hub(QMainWindow):
     settings_changed = Signal(str)
+    PAGES = [("Home", "home"), ("Assistant", "chat"), ("Dictionary", "book"), ("Snippets", "layers"), ("Style", "style")]
 
     def __init__(self, settings, store, controller):
         super().__init__()
@@ -251,154 +206,352 @@ class Hub(QMainWindow):
         self.ctl = controller
         self.setWindowTitle("Murmur")
         self.setWindowIcon(QIcon(ICON_PATH))
-        self.resize(980, 680)
-        sw = _switch_images()
-        self.setStyleSheet(STYLE.replace("%SWON%", sw["on"]).replace("%SWOFF%", sw["off"]))
+        self.resize(1290, 830)
+        self.setMinimumSize(900, 600)
+        self.setStyleSheet(stylesheet())
+        quiet_title_bar(self)
 
         root = QWidget()
+        root.setObjectName("frame")
         h = QHBoxLayout(root)
-        h.setContentsMargins(0, 0, 0, 0)
+        h.setContentsMargins(0, 0, 9, 9)
         h.setSpacing(0)
-        side = QFrame()
-        side.setObjectName("sidebar")
-        side.setFixedWidth(210)
-        sv = QVBoxLayout(side)
-        sv.setContentsMargins(14, 20, 14, 14)
-        sv.addWidget(label("Murmur", "brand"))
-        self.nav = QListWidget()
-        self.nav.setObjectName("nav")
-        for name in ("Home", "Assistant", "Dictionary", "Snippets", "Style", "Settings"):
-            QListWidgetItem(name, self.nav)
-        sv.addWidget(self.nav, 1)
-        for name, act in (("Ask PC Pilot", self.ctl.ask_pilot), ("PC Pilot settings", self.ctl.show_pilot_panel)):
-            go = QPushButton(name)
-            go.clicked.connect(act)
-            sv.addWidget(go)
-        self.status = label("Starting…", "status", wrap=True)
-        sv.addWidget(self.status)
-        h.addWidget(side)
-
+        self.nav = QButtonGroup(self)
+        h.addWidget(self._sidebar())
+        panel = QFrame()
+        panel.setObjectName("panel")
+        inside = QVBoxLayout(panel)
+        inside.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()
-        h.addWidget(self.stack, 1)
+        inside.addWidget(self.stack)
+        h.addWidget(panel, 1)
         self.setCentralWidget(root)
+        for make in (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings):
+            self.stack.addWidget(make())
+        self.nav.idClicked.connect(self.open_page)
+        self.set_status("Starting…")
+        self.open_page(0)
 
-        self.stack.addWidget(self._home())
-        self.stack.addWidget(self._assistant())
-        self.stack.addWidget(self._dictionary())
-        self.stack.addWidget(self._snippets())
-        self.stack.addWidget(self._style())
-        self.stack.addWidget(self._settings())
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
-        self.nav.currentRowChanged.connect(lambda i: self.refresh() if i == 0 else None)
-        self.nav.setCurrentRow(0)
+    # ------------------------------------------------------------ sidebar: icons only, or with names when opened
+    def _sidebar(self):
+        self.side = QWidget()
+        self.side.setObjectName("frame")
+        v = QVBoxLayout(self.side)
+        v.setContentsMargins(13, 6, 13, 6)
+        v.setSpacing(4)
+        self.rail = []  # (button, name)
+        v.addWidget(self._rail_button("Show names", "sidebar", self._toggle_sidebar))
+        v.addSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(mark(26))
+        logo.setContentsMargins(5, 0, 0, 0)
+        logo.setAccessibleName("Murmur")
+        v.addWidget(logo)
+        v.addSpacing(14)
+        for i, (name, pic) in enumerate(self.PAGES):
+            v.addWidget(self._rail_button(name, pic, page=i))
+        v.addStretch(1)
+        v.addWidget(rule())
+        v.addSpacing(4)
+        v.addWidget(self._rail_button("Ask PC Pilot", "sparkles", self.ctl.ask_pilot))
+        v.addWidget(self._rail_button("Settings", "gear", page=len(self.PAGES)))
+        self.status = self._rail_button("Getting ready", "dot", self._show_status)
+        v.addWidget(self.status)
+        self._fit_sidebar()
+        return self.side
+
+    def _rail_button(self, name, pic, act=None, page=None):
+        b = QPushButton()
+        b.setObjectName("nav")
+        if pic != "dot":
+            b.setIcon(icon(pic, INK, size=18, width=1.6))
+        b.setIconSize(QSize(18, 18))
+        b.setCursor(Qt.PointingHandCursor)
+        if page is None:
+            b.clicked.connect(act)
+        else:
+            b.setCheckable(True)
+            self.nav.addButton(b, page)
+        self.rail.append([b, name])
+        return b
+
+    def _fit_sidebar(self):
+        wide = bool(self.settings["sidebar_open"])
+        self.side.setFixedWidth(196 if wide else 62)
+        self.rail[0][1] = "Hide names" if wide else "Show names"
+        for b, name in self.rail:
+            b.setText("   " + name if wide else "")
+            b.setToolTip("" if wide else name)
+            b.setAccessibleName(name)
+
+    def _toggle_sidebar(self):
+        self._save("sidebar_open", not self.settings["sidebar_open"])
+        self._fit_sidebar()
+
+    def open_page(self, page):
+        self.nav.button(page).setChecked(True)
+        self.stack.setCurrentIndex(page)
+        if page == 0:
+            self.refresh()
+
+    def set_status(self, text):
+        low = text.lower()
+        if any(k in low for k in ("failed", "error", "not installed", "not running", "not found")):
+            name, colour = "Needs attention", "#D0342C"
+        elif any(k in low for k in ("loading", "starting", "checking")):
+            name, colour = "Getting ready", "#E2951F"
+        else:
+            name, colour = "Ready", "#2E9E5B"
+        self.status_text = text
+        self.status.setIcon(dot(colour))
+        next(r for r in self.rail if r[0] is self.status)[1] = name
+        self._fit_sidebar()
+        self.status.setToolTip(f"{name}\n{text}")
+        self.notice.setVisible(name == "Needs attention")
+        self.notice_text.setText(text.replace("\n", ". "))
+
+    def _show_status(self):
+        QToolTip.showText(self.status.mapToGlobal(self.status.rect().topRight()), self.status_text, self.status)
 
     # ------------------------------------------------------------ home
     def _home(self):
-        def build(lay):
-            lay.addWidget(label("Talk, don't type", "h1"))
-            lay.addWidget(label("Dictation and the assistant run on this PC. Only PC Pilot requests go to Claude.", "sub"))
-
-            hint = QFrame()
-            hint.setObjectName("hint")
-            g = QGridLayout(hint)
-            g.setContentsMargins(20, 16, 20, 16)
-            g.setHorizontalSpacing(14)
-            g.setVerticalSpacing(10)
-            self.hint_key_labels = []
-            rows = [("", "")] * 6
-            for r, (k, d) in enumerate(rows):
-                kl = label(k, "hintkey")
-                dl = label(d)
-                self.hint_key_labels.append((kl, dl))
-                g.addWidget(kl, r, 0, Qt.AlignLeft)
-                g.addWidget(dl, r, 1)
-            g.setColumnStretch(1, 1)
-            lay.addWidget(hint)
-
-            stats = QHBoxLayout()
-            stats.setSpacing(12)
-            self.stat_labels = {}
-            for key, name in (("words", "Words dictated"), ("wpm", "Average speed (wpm)"),
-                              ("saved", "Time saved vs typing")):
-                c = card()
-                v = QVBoxLayout(c)
-                v.setContentsMargins(18, 14, 18, 14)
-                n = label("0", "statnum")
-                v.addWidget(n)
-                v.addWidget(label(name, "statlbl"))
-                self.stat_labels[key] = n
-                stats.addWidget(c)
-            lay.addLayout(stats)
-
-            top = QHBoxLayout()
-            top.addWidget(label("History", "section"))
-            top.addStretch(1)
-            self.search = QLineEdit()
-            self.search.setPlaceholderText("Search")
-            self.search.setFixedWidth(220)
-            self.search.textChanged.connect(lambda _: self.refresh())
-            top.addWidget(self.search)
-            clr = QPushButton("Clear all")
-            clr.setObjectName("ghost")
-            clr.clicked.connect(self._clear_history)
-            top.addWidget(clr)
-            lay.addLayout(top)
-            self.history = QVBoxLayout()
-            self.history.setSpacing(8)
-            lay.addLayout(self.history)
-        page = scroll_page(build)
-        self._update_hint_keys()
+        def fill(lay):
+            name = getpass.getuser().split(".")[0].title()
+            lay.addWidget(label(f"Welcome back, {name}", "h1"))
+            lay.addSpacing(6)
+            self.notice = QFrame()
+            self.notice.setObjectName("notice")
+            row = QHBoxLayout(self.notice)
+            row.setContentsMargins(16, 11, 16, 11)
+            row.setSpacing(12)
+            row.addWidget(picture("warn", 19, "#A85F00"))
+            self.notice_text = label("", wrap=True)
+            row.addWidget(self.notice_text, 1)
+            lay.addWidget(self.notice)
+            columns = QHBoxLayout()
+            columns.setSpacing(24)
+            left = QVBoxLayout()
+            left.setSpacing(12)
+            left.addWidget(self._banner())
+            left.addSpacing(20)
+            left.addLayout(self._history())
+            left.addStretch(1)
+            columns.addLayout(left, 1)
+            columns.addWidget(self._facts(), 0, Qt.AlignTop)
+            lay.addLayout(columns)
+        page = scroll_page(fill)
+        self._update_keys()
         return page
 
-    def _update_hint_keys(self):
-        hint = hotkey_hints(self.settings["hotkey"], self.settings["agent_hotkey"], self.settings["pilot_hotkey"])
-        for (kl, dl), (k, d) in zip(self.hint_key_labels, hint):
-            kl.setText(k)
-            dl.setText(d)
-            kl.setVisible(bool(k))
-            dl.setVisible(bool(k))
+    def _banner(self):
+        b = Banner()
+        h = QHBoxLayout(b)
+        h.setContentsMargins(24, 16, 24, 18)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(label("Talk, don\u2019t <i>type</i>", "bannertitle"))
+        self.banner_text = label("", "bannersub")
+        words.addWidget(self.banner_text)
+        h.addLayout(words)
+        h.addStretch(1)
+        self.start = QPushButton("Start now")
+        self.start.setObjectName("pale")
+        self.start.setCursor(Qt.PointingHandCursor)
+        self.start.clicked.connect(self._start_dictation)
+        h.addWidget(self.start, 0, Qt.AlignBottom)
+        return b
+
+    def _start_dictation(self):
+        """Step aside, so the words land in the app that was in use before, and listen hands-free."""
+        self.showMinimized()
+        QTimer.singleShot(350, self.ctl.dictate_hands_free)
+
+    def _facts(self):
+        """The card on the right: numbers, shortcuts and PC Pilot."""
+        c = card()
+        c.setFixedWidth(252)
+        v = QVBoxLayout(c)
+        v.setContentsMargins(0, 18, 0, 20)
+        v.setSpacing(0)
+
+        def part():
+            box = QVBoxLayout()
+            box.setContentsMargins(24, 0, 24, 0)
+            box.setSpacing(6)
+            v.addLayout(box)
+            return box
+
+        def gap():
+            v.addSpacing(16)
+            v.addWidget(rule())
+            v.addSpacing(16)
+        numbers = part()
+        self.stats = {}
+        for key in ("words", "wpm", "saved"):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            n, what = label("0", "serifnum"), label("", "numname")
+            row.addWidget(n)
+            row.addWidget(what, 1, Qt.AlignBottom)
+            what.setContentsMargins(0, 0, 0, 5)
+            self.stats[key] = (n, what)
+            numbers.addLayout(row)
+        gap()
+        keys = part()
+        keys.addWidget(label("Shortcuts", "h2"))
+        self.keys_box = QVBoxLayout()
+        self.keys_box.setSpacing(7)
+        keys.addLayout(self.keys_box)
+        gap()
+        pilot = part()
+        pilot.addWidget(label("PC Pilot", "h2"))
+        pilot.addWidget(label("Give it a job on your PC, or ask it to explain something.", "rowmeta", wrap=True))
+        pilot.addSpacing(8)
+        ask = QPushButton("Ask PC Pilot")
+        ask.setObjectName("orange")
+        ask.setCursor(Qt.PointingHandCursor)
+        ask.clicked.connect(self.ctl.ask_pilot)
+        pilot.addWidget(ask)
+        pilot.addSpacing(8)
+        pilot.addWidget(label("Only PC Pilot uses Claude. Everything else stays on this PC.", "app", wrap=True))
+        return c
+
+    def _update_keys(self):
+        talk = " + ".join(keys_of(self.settings["hotkey"]))
+        self.banner_text.setText(f"Hold {talk} in any app, say it, and let go.")
+        self.start.setToolTip(f"Listens hands-free in the app you were using. Press {talk} when you're done, or Esc to cancel.")
+        while self.keys_box.count():
+            w = self.keys_box.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.deleteLater()
+        for name, keys, about in shortcuts(self.settings):
+            w = QWidget()
+            w.setToolTip(about)
+            row = QHBoxLayout(w)
+            row.setContentsMargins(0, 0, 0, 0)
+            n = label(name)
+            n.setStyleSheet("font-size: 13px;")
+            row.addWidget(n, 1)
+            row.addWidget(Caps(keys))
+            self.keys_box.addWidget(w)
+
+    def _history(self):
+        v = QVBoxLayout()
+        v.setSpacing(12)
+        top = QHBoxLayout()
+        self.first_day = label("", "caption")
+        top.addWidget(self.first_day)
+        top.addStretch(1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search what you've said")
+        self.search.setFixedWidth(240)
+        self.search.textChanged.connect(lambda _: self.refresh())
+        self.search.hide()
+        top.addWidget(self.search)
+        self.find = tool("search", "Search", self._toggle_search)
+        top.addWidget(self.find)
+        menu = QMenu(self)
+        menu.addAction("Clear all history…", self._clear_history)
+        top.addWidget(tool("dots", "More", menu=menu))
+        v.addLayout(top)
+        self.history = QVBoxLayout()
+        self.history.setSpacing(12)
+        v.addLayout(self.history)
+        return v
+
+    def _toggle_search(self):
+        show = not self.search.isVisibleTo(self)
+        self.search.setVisible(show)
+        self.search.setFocus() if show else self.search.clear()
 
     def _clear_history(self):
-        self.store.clear()
-        self.refresh()
+        n = self.store.stats()["count"]
+        if n and QMessageBox.question(self, "Murmur", f"Delete all {n} items in your history? Your word count and time saved "
+                                      "start again too. This can't be undone.",
+                                      QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) == QMessageBox.Yes:
+            self.store.clear()
+            self.refresh()
 
     def refresh(self):
         s = self.store.stats()
-        self.stat_labels["words"].setText(f"{s['words']:,}")
-        self.stat_labels["wpm"].setText(str(s["wpm"]) if s["wpm"] else "–")
         m = s["saved_min"]
-        self.stat_labels["saved"].setText(f"{m / 60:.1f} h" if m >= 60 else f"{m:.0f} min")
+        facts = {"words": (f"{s['words']:,}", "total words"), "wpm": (str(s["wpm"] or "–"), "words per minute"),
+                 "saved": (f"{m / 60:.1f}", "hours saved") if m >= 60 else (f"{m:.0f}", "minutes saved")}
+        for key, (n, what) in facts.items():
+            self.stats[key][0].setText(n)
+            self.stats[key][1].setText(what)
         while self.history.count():
             w = self.history.takeAt(0).widget()
             if w:
+                w.hide()
                 w.deleteLater()
-        rows = self.store.recent(150, self.search.text().strip())
+        query = self.search.text().strip()
+        rows = self.store.recent(150, query)
+        self.first_day.setText("HISTORY")
+        day, box = None, None
+        for r in rows:
+            d = datetime.date.fromtimestamp(r[1])
+            if d != day:
+                if day is None:
+                    self.first_day.setText(day_name(d))  # sits level with the search button
+                else:
+                    cap = label(day_name(d), "caption")
+                    cap.setContentsMargins(0, 14, 0, 0)
+                    self.history.addWidget(cap)
+                day, frame = d, QFrame()
+                frame.setObjectName("list")
+                box = QVBoxLayout(frame)
+                box.setContentsMargins(1, 1, 1, 1)
+                box.setSpacing(0)
+                self.history.addWidget(frame)
+            else:
+                box.addWidget(rule())
+            box.addWidget(self._entry(*r))
         if not rows:
-            self.history.addWidget(label("Your dictations will show up here. Hold the hotkey and say something.", "sub"))
-        for rid, ts, app, text, raw, kind in rows:
-            c = card()
-            v = QHBoxLayout(c)
-            v.setContentsMargins(16, 12, 10, 12)
-            col = QVBoxLayout()
-            col.setSpacing(4)
-            when = datetime.datetime.fromtimestamp(ts).strftime("%b %d, %I:%M %p").replace(" 0", " ")
-            meta = when + (f"  ·  {app}" if app else "") + ("  ·  command" if kind == "command" else "  ·  assistant" if kind == "agent" else "")
-            col.addWidget(label(meta, "rowmeta"))
-            t = label(text.strip(), "rowtext", wrap=True)
-            t.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            t.setToolTip("What you actually said:\n" + raw)
-            col.addWidget(t)
-            v.addLayout(col, 1)
-            cp = QPushButton("Copy")
-            cp.setObjectName("ghost")
-            cp.clicked.connect(lambda _=False, tx=text, b=cp: (QApplication.clipboard().setText(tx.strip()),
-                                                              b.setText("Copied")))
-            v.addWidget(cp, 0, Qt.AlignTop)
-            dl = QPushButton("Delete")
-            dl.setObjectName("ghost")
-            dl.clicked.connect(lambda _=False, r=rid: (self.store.delete(r), self.refresh()))
-            v.addWidget(dl, 0, Qt.AlignTop)
-            self.history.addWidget(c)
+            self.history.addWidget(label("Nothing in your history matches that." if query else
+                                         "What you dictate shows up here.", "sub", wrap=True))
+
+    def _entry(self, rid, ts, app, text, raw, kind):
+        w = QWidget()
+        w.setObjectName("page")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(17, 11, 10, 14)
+        h.setSpacing(12)
+        when = QVBoxLayout()
+        when.setSpacing(1)
+        t = datetime.datetime.fromtimestamp(ts)
+        when.addWidget(label(t.strftime("%I:%M%p").lstrip("0").lower(), "time"))
+        how = {"command": "Command", "agent": "Assistant"}.get(kind)
+        name = app_name(app)
+        a = label(how or (name if len(name) <= 14 else name[:13] + "…"), "app")
+        a.setToolTip(name)
+        when.addWidget(a)
+        when.addStretch(1)
+        side = QWidget()
+        side.setObjectName("page")
+        side.setFixedWidth(88)
+        side.setLayout(when)
+        when.setContentsMargins(0, 3, 0, 0)
+        h.addWidget(side)
+        body = label(text.strip(), wrap=True)
+        body.setTextFormat(Qt.PlainText)
+        body.setContentsMargins(0, 3, 0, 0)
+        body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        h.addWidget(body, 1, Qt.AlignTop)
+        copy = tool("copy", "Copy", size=17, colour=FAINT)
+
+        def copied(what):
+            QApplication.clipboard().setText(what.strip())
+            copy.setIcon(icon("check", "#2E9E5B", size=17, width=2.2))
+            QTimer.singleShot(1400, copy, lambda: copy.setIcon(icon("copy", FAINT, size=17)))
+        copy.clicked.connect(lambda: copied(text))
+        menu = QMenu(w)
+        menu.addAction("Copy what you actually said", lambda: copied(raw or text))
+        menu.addAction("Delete", lambda: (self.store.delete(rid), self.refresh()))
+        h.addWidget(copy, 0, Qt.AlignTop)
+        h.addWidget(tool("dots", "More", menu=menu, size=17, colour=FAINT), 0, Qt.AlignTop)
+        return w
 
     # ------------------------------------------------------------ assistant
     def _assistant(self):
@@ -423,70 +576,71 @@ class Hub(QMainWindow):
             ("Questions", ["what's 18 percent of 240", "how many days until Christmas"]),
         ]
 
-        def build(lay):
-            hk = " + ".join(_pretty(t) for t in self.settings["agent_hotkey"].split("+"))
-            lay.addWidget(label("Assistant", "h1"))
-            lay.addWidget(label(f"Hold {hk}, say what you want done, and let go. It runs on this PC with your "
-                                "local AI. Before anything you can't undo — sending, deleting, buying, shutting "
-                                "down — it stops and asks first.", "sub", wrap=True))
+
+        def fill(lay):
+            hk = " + ".join(keys_of(self.settings["agent_hotkey"]))
+            heading(lay, "Assistant", f"Hold {hk}, say what you want done, and let go. It runs on this PC with your local AI. "
+                    "Before anything you can't undo, such as sending, deleting or buying, it stops and asks first.")
             grid = QGridLayout()
-            grid.setHorizontalSpacing(12)
-            grid.setVerticalSpacing(12)
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(14)
             for i, (title, examples) in enumerate(groups):
                 c = card()
                 v = QVBoxLayout(c)
-                v.setContentsMargins(18, 14, 18, 14)
+                v.setContentsMargins(20, 15, 20, 17)
                 v.setSpacing(6)
                 v.addWidget(label(title, "section"))
                 for ex in examples:
-                    v.addWidget(label(f"“{ex}”", "rowtext", wrap=True))
+                    v.addWidget(label(f"\u201c{ex}\u201d", "example", wrap=True))
                 v.addStretch(1)
                 grid.addWidget(c, i // 2, i % 2)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
             lay.addLayout(grid)
-            lay.addWidget(label("It can't yet see your screen like a person, so it works best with apps, websites, "
-                                "shortcuts and buttons it can find by name.", "rowmeta", wrap=True))
-        return scroll_page(build)
+            lay.addWidget(label("The assistant can't see your screen, so it works best with apps, websites and buttons it can find by "
+                                "name. For anything bigger, use PC Pilot.", "rowmeta", wrap=True))
+        return scroll_page(fill, 860)
 
-    # ------------------------------------------------------------ dictionary
+    # ------------------------------------------------------------ dictionary and snippets
     def _dictionary(self):
-        def build(lay):
-            lay.addWidget(label("Dictionary", "h1"))
-            lay.addWidget(label("Names, brands and jargon Murmur should spell your way. They're fed to the "
-                                "speech model and the cleanup step.", "sub", wrap=True))
+        def fill(lay):
+            heading(lay, "Dictionary", "Names, brands and jargon Murmur should spell your way.")
             words = ListEditor(self.settings["dictionary"], ph_a="e.g. Kubernetes, Figma, Priya")
             words.changed.connect(lambda v: self._save("dictionary", v))
             lay.addWidget(words)
-            lay.addWidget(label("Replacements", "section"))
+            lay.addSpacing(8)
+            lay.addWidget(label("Replacements", "h2"))
             lay.addWidget(label("When Murmur hears the left side, it writes the right side.", "sub"))
             rep = ListEditor(self.settings["replacements"], two=True, ph_a="Heard (e.g. clawed code)",
                              ph_b="Write (e.g. Claude Code)")
             rep.changed.connect(lambda v: self._save("replacements", v))
             lay.addWidget(rep)
-        return scroll_page(build)
+        return scroll_page(fill, 860)
 
     def _snippets(self):
-        def build(lay):
-            lay.addWidget(label("Snippets", "h1"))
-            lay.addWidget(label("Say a short cue and Murmur types the full text. Good for links, addresses, "
-                                "sign-offs and replies you send a lot.", "sub", wrap=True))
+        def fill(lay):
+            heading(lay, "Snippets", "Say a short cue and Murmur types the full text. Good for links, addresses, sign-offs and "
+                    "replies you send a lot.")
             sn = ListEditor(self.settings["snippets"], two=True, ph_a="Cue (e.g. my calendar link)",
                             ph_b="Text to insert", multiline_b=True)
             sn.changed.connect(lambda v: self._save("snippets", v))
             lay.addWidget(sn)
-        return scroll_page(build)
+        return scroll_page(fill, 860)
 
     # ------------------------------------------------------------ style
     def _style(self):
-        def build(lay):
-            lay.addWidget(label("Style", "h1"))
-            lay.addWidget(label("Murmur notices which app you're typing into and matches how you write there.",
-                                "sub", wrap=True))
+        def fill(lay):
+            heading(lay, "Style", "Murmur notices which app you're typing into and matches how you write there.")
             styles = self.settings["styles"]
             for key, title, apps in CATEGORIES:
-                lay.addWidget(label(title, "section"))
-                lay.addWidget(label(apps, "rowmeta"))
+                top = QHBoxLayout()
+                top.setSpacing(12)
+                top.addWidget(label(title, "section"))
+                top.addWidget(label(apps, "rowmeta"))
+                top.addStretch(1)
+                lay.addLayout(top)
                 row = QHBoxLayout()
-                row.setSpacing(10)
+                row.setSpacing(12)
                 grp = QButtonGroup(self)
                 grp.setExclusive(True)
                 for sk, sname, example in STYLE_CHOICES:
@@ -494,9 +648,11 @@ class Hub(QMainWindow):
                     b.setObjectName("choice")
                     b.setCheckable(True)
                     b.setChecked(styles.get(key) == sk)
-                    b.setMinimumHeight(84)
+                    b.setMinimumHeight(92)
+                    b.setCursor(Qt.PointingHandCursor)
+                    b.setAccessibleName(f"{title}: {sname}")
                     bl = QVBoxLayout(b)
-                    bl.setContentsMargins(14, 10, 14, 10)
+                    bl.setContentsMargins(16, 12, 16, 12)
                     bl.setSpacing(3)
                     for txt, nm in ((sname, "choicetitle"), (example, "choiceex")):
                         lb = label(txt, nm, wrap=True)
@@ -507,7 +663,8 @@ class Hub(QMainWindow):
                     b.clicked.connect(lambda _=False, k=key, s=sk: self._set_style(k, s))
                     row.addWidget(b, 1)
                 lay.addLayout(row)
-        return scroll_page(build)
+                lay.addSpacing(4)
+        return scroll_page(fill, 860)
 
     def _set_style(self, cat, style):
         st = self.settings["styles"]
@@ -515,103 +672,94 @@ class Hub(QMainWindow):
         self._save("styles", st)
 
     # ------------------------------------------------------------ settings
-    def _combo(self, items, current):
+    def _combo(self, items, key, after=None):
+        """A dropdown that saves itself. items: [(value, text)]"""
         c = QComboBox()
         for val, text in items:
             c.addItem(text, val)
-        i = c.findData(current)
+        i = c.findData(self.settings[key])
         if i >= 0:
             c.setCurrentIndex(i)
+        c.currentIndexChanged.connect(lambda _: (self._save(key, c.currentData()), after and after()))
+        c.wheelEvent = lambda e: e.ignore()  # scrolling the page shouldn't change a setting
         return c
 
-    def _settings(self):
-        def build(lay):
-            lay.addWidget(label("Settings", "h1"))
-            g = QGridLayout()
-            g.setHorizontalSpacing(18)
-            g.setVerticalSpacing(14)
-            r = 0
+    def _switch(self, key, text):
+        cb = QCheckBox(text)
+        cb.setChecked(bool(self.settings[key]))
+        cb.toggled.connect(lambda v: self._save(key, v))
+        return cb
 
-            def row(name, w, note=None):
-                nonlocal r
-                g.addWidget(label(name), r, 0, Qt.AlignLeft | Qt.AlignVCenter)
+    def _settings(self):
+        def group(lay, title, rows):
+            lay.addWidget(label(title, "section"))
+            c = card()
+            g = QGridLayout(c)
+            g.setContentsMargins(22, 16, 22, 18)
+            g.setHorizontalSpacing(20)
+            g.setVerticalSpacing(5)
+            r = 0
+            for name, w, note in rows:
+                if name:
+                    g.addWidget(label(name), r, 0, Qt.AlignLeft | Qt.AlignVCenter)
                 g.addWidget(w, r, 1)
                 r += 1
                 if note:
                     g.addWidget(label(note, "rowmeta", wrap=True), r, 1)
                     r += 1
-
-            hk = self._combo(HOTKEY_PRESETS, self.settings["hotkey"])
-            hk.currentIndexChanged.connect(lambda _: (self._save("hotkey", hk.currentData()), self._update_hint_keys()))
-            row("Dictation key", hk, "Hold to talk. Double-tap for hands-free.")
-
-            ak = self._combo([("alt+v", "Alt + V"), ("alt+x", "Alt + X"), ("alt+a", "Alt + A"),
-                              ("alt+q", "Alt + Q")], self.settings["agent_hotkey"])
-            ak.currentIndexChanged.connect(lambda _: (self._save("agent_hotkey", ak.currentData()),
-                                                      self._update_hint_keys()))
-            row("Assistant key", ak, "Hold to tell Murmur what to do.")
-
-            pk = self._combo([("alt+x", "Alt + X"), ("alt+a", "Alt + A"), ("alt+q", "Alt + Q"), ("", "Off")],
-                             self.settings["pilot_hotkey"])
-            pk.currentIndexChanged.connect(lambda _: (self._save("pilot_hotkey", pk.currentData()),
-                                                      self._update_hint_keys()))
-            row("PC Pilot key", pk, "Hold to give PC Pilot a job. It needs a different key from the assistant.")
-
-            em = self._combo([("gmail", "Gmail (in your browser)"), ("outlook", "Outlook.com (in your browser)"),
-                              ("default", "My default email app")], self.settings["email_app"])
-            em.currentIndexChanged.connect(lambda _: self._save("email_app", em.currentData()))
-            row("Emails open in", em, "The assistant writes a draft there. It never sends by itself.")
-
-            mics = [(None, "Windows default microphone")] + input_devices()
-            mic = self._combo(mics, self.settings["mic_device"])
-            mic.currentIndexChanged.connect(lambda _: self._save("mic_device", mic.currentData()))
-            row("Microphone", mic)
-
-            lang = self._combo(LANGUAGES, self.settings["language"])
-            lang.currentIndexChanged.connect(lambda _: self._save("language", lang.currentData()))
-            row("Language", lang)
-
-            wm = self._combo(WHISPER_MODELS, self.settings["whisper_model"])
-            wm.currentIndexChanged.connect(lambda _: self._save("whisper_model", wm.currentData()))
-            row("Speech model", wm, "Changing this downloads the new model the first time.")
-
-            ai = QCheckBox("Clean up and format with local AI (Ollama)")
-            ai.setChecked(self.settings["ai_cleanup"])
-            ai.toggled.connect(lambda v: self._save("ai_cleanup", v))
-            row("Smart cleanup", ai, "Removes fillers and take-backs, adds lists and paragraphs. "
-                                     "Turn off for plain transcription.")
-
-            models = self.ctl.polisher.models() or [self.settings["ollama_model"]]
-            om = self._combo([(m, m) for m in models], self.settings["ollama_model"])
-            om.currentIndexChanged.connect(lambda _: self._save("ollama_model", om.currentData()))
-            row("Cleanup model", om, "Smaller models use less graphics memory; 7–8B models clean up best.")
-
-            ka = self._combo([("2m", "2 minutes"), ("15m", "15 minutes"), ("1h", "1 hour"), ("-1", "Never")],
-                             self.settings["ollama_keep_alive"])
-            ka.currentIndexChanged.connect(lambda _: self._save("ollama_keep_alive", ka.currentData()))
-            row("Free AI memory after", ka, "How long the cleanup model stays in graphics memory after you "
-                                            "last spoke. The next dictation after that takes a few seconds longer.")
-
-            for key, text in (("sounds", "Play a soft sound when listening starts and stops"),
-                              ("show_idle_bar", "Show a small bar at the bottom of the screen when idle"),
-                              ("voice_commands", "Understand \"new line\", \"new paragraph\" and \"scratch that\""),
-                              ("trailing_space", "Add a space after each dictation"),
-                              ("launch_at_startup", "Start Murmur when Windows starts")):
-                cb = QCheckBox(text)
-                cb.setChecked(bool(self.settings[key]))
-                cb.toggled.connect(lambda v, k=key: self._save(k, v))
-                g.addWidget(cb, r, 1)
+                g.setRowMinimumHeight(r, 7)
                 r += 1
+            g.setColumnMinimumWidth(0, 170)
             g.setColumnStretch(1, 1)
-            lay.addLayout(g)
-        return scroll_page(build)
+            lay.addWidget(c)
+            lay.addSpacing(4)
+
+        def fill(lay):
+            from .voice import VOICES
+            heading(lay, "Settings", "Changes save as you make them.")
+            keys = self._update_keys
+            panel = QPushButton("Open activity and settings")
+            panel.clicked.connect(self.ctl.show_pilot_panel)
+            models = self.ctl.polisher.models() or [self.settings["ollama_model"]]
+            group(lay, "Keys", [
+                ("Dictation", self._combo(HOTKEY_PRESETS, "hotkey", keys), "Hold to talk. Double-tap for hands-free."),
+                ("Assistant", self._combo([("alt+v", "Alt + V"), ("alt+x", "Alt + X"), ("alt+a", "Alt + A"), ("alt+q", "Alt + Q")],
+                                          "agent_hotkey", keys), "Hold to tell Murmur what to do."),
+                ("PC Pilot", self._combo([("alt+x", "Alt + X"), ("alt+a", "Alt + A"), ("alt+q", "Alt + Q"), ("", "Off")],
+                                         "pilot_hotkey", keys), "Hold to give PC Pilot a job. It needs a different key from the assistant."),
+            ])
+            group(lay, "Listening", [
+                ("Microphone", self._combo([(None, "Windows default microphone")] + input_devices(), "mic_device"), None),
+                ("Language", self._combo(LANGUAGES, "language"), None),
+                ("Speech model", self._combo(WHISPER_MODELS, "whisper_model"), "Changing this downloads the new model the first time."),
+                ("", self._switch("sounds", "Play a soft sound when listening starts and stops"), None),
+                ("", self._switch("show_idle_bar", "Show a small bar at the bottom of the screen when idle"), None),
+            ])
+            group(lay, "Writing", [
+                ("Smart cleanup", self._switch("ai_cleanup", "Clean up and format with local AI (Ollama)"),
+                 "Removes fillers and take-backs, adds lists and paragraphs. Turn off for plain transcription."),
+                ("Cleanup model", self._combo([(m, m) for m in models], "ollama_model"),
+                 "Smaller models use less graphics memory. 7 to 8B models clean up best."),
+                ("Free AI memory after", self._combo([("2m", "2 minutes"), ("15m", "15 minutes"), ("1h", "1 hour"), ("-1", "Never")],
+                                                     "ollama_keep_alive"),
+                 "How long the cleanup model stays in graphics memory after you last spoke. The next dictation after that takes a few "
+                 "seconds longer."),
+                ("", self._switch("voice_commands", "Understand \"new line\", \"new paragraph\" and \"scratch that\""), None),
+                ("", self._switch("trailing_space", "Add a space after each dictation"), None),
+            ])
+            group(lay, "Assistant and PC Pilot", [
+                ("Voice for explanations", self._combo(VOICES, "voice", self.ctl.try_voice), "Runs on this PC. Pick one to hear it."),
+                ("Emails open in", self._combo([("gmail", "Gmail (in your browser)"), ("outlook", "Outlook.com (in your browser)"),
+                                                ("default", "My default email app")], "email_app"),
+                 "The assistant writes a draft there. It never sends by itself."),
+                ("PC Pilot", panel, "Your Claude API key, spending limits and past jobs."),
+            ])
+            group(lay, "Startup", [("", self._switch("launch_at_startup", "Start Murmur when Windows starts"), None)])
+        return scroll_page(fill, 860)
 
     def _save(self, key, value):
         self.settings[key] = value
         self.settings_changed.emit(key)
-
-    def set_status(self, text):
-        self.status.setText(text)
 
     def closeEvent(self, e):
         e.ignore()

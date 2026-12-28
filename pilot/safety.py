@@ -198,7 +198,7 @@ class Reader:
 # --- The rules ------------------------------------------------------------------------------------------------
 CLICKS = {"left_click", "double_click", "triple_click", "right_click", "middle_click", "left_mouse_down",
           "left_mouse_up", "left_click_drag"}
-PASSIVE = {"screenshot", "zoom", "wait", "mouse_move", "scroll", "cursor_position"}
+PASSIVE = {"screenshot", "zoom", "wait", "mouse_move", "scroll", "cursor_position", "save_picture"}
 
 
 class Gate:
