@@ -178,14 +178,22 @@ def make_shortcut(path):
     sh.Arguments = f'"{script}"'
     sh.WorkingDirectory = ROOT
     sh.IconLocation = ICON_PATH
-    sh.Description = "Murmur — voice dictation"
+    sh.Description = "Murmur: talk instead of typing"
     sh.Save()
+
+
+def start_menu_shortcut():
+    return os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs", "Murmur.lnk")
+
+
+def desktop_shortcut():
+    import win32com.client
+    return os.path.join(win32com.client.Dispatch("WScript.Shell").SpecialFolders("Desktop"), "Murmur.lnk")
 
 
 def ensure_start_menu_shortcut():
     try:
-        programs = os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs")
-        link = os.path.join(programs, "Murmur.lnk")
+        link = start_menu_shortcut()
         if not os.path.exists(link):
             make_shortcut(link)
     except Exception:

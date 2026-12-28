@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QMessa
 from app import hub as H
 from app.config import DEFAULTS
 from app.hotkeys import HotkeyEngine
+from app.keyfield import KeyField
 
 qt = QApplication.instance() or QApplication([])
 
@@ -34,11 +35,14 @@ class Store:
 def hub(monkeypatch):
     monkeypatch.setattr(H, "input_devices", lambda: [(3, "Desk mic")])
     did = []
-    ctl = types.SimpleNamespace(did=did, polisher=types.SimpleNamespace(models=lambda: ["qwen2.5:7b-instruct", "qwen3:8b"]),
-                                **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice", "dictate_hands_free")})
+    settings = dict(DEFAULTS, styles=dict(DEFAULTS["styles"]), dictionary=[], replacements=[], snippets=[])
+    ctl = types.SimpleNamespace(did=did, polisher=types.SimpleNamespace(models=lambda: ["qwen2.5:7b-instruct", "qwen3:8b"], available=True),
+                                hotkeys=HotkeyEngine(settings), has_key=lambda: False,
+                                **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice",
+                                                                            "dictate_hands_free", "run_setup")})
     rows = [(i, 1.79e9 - i * 5000, a, t, "um " + t, "dictation") for i, (a, t) in
             enumerate([("Claude", "first <b>thing</b>"), ("Spotify", "second"), ("Some Page - Google", "third")])]
-    h = H.Hub(dict(DEFAULTS, styles=dict(DEFAULTS["styles"]), dictionary=[], replacements=[], snippets=[]), Store(rows), ctl)
+    h = H.Hub(settings, Store(rows), ctl)
     h.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     h.show()
     yield h
@@ -95,7 +99,7 @@ def test_shortcut_list():
         ("Assistant", ["Alt", "V"]), ("PC Pilot", ["Alt", "X"])]
     s.update(hotkey="ctrl+windows", pilot_hotkey="")
     rows = {n: k for n, k, _ in H.shortcuts(s)}
-    assert rows["Hands-free"] == ["Ctrl", "Win", "twice"] and rows["Command mode"][0] == "Alt" and "PC Pilot" not in rows
+    assert rows["Hands-free"] == ["Ctrl", "Win", "twice"] and rows["Command mode"] == ["Ctrl", "Win", "Alt"] and "PC Pilot" not in rows
 
 
 def test_settings_save_and_update_the_home_page(hub):
@@ -103,7 +107,8 @@ def test_settings_save_and_update_the_home_page(hub):
     hub.settings_changed.connect(saved.append)
     page = hub.stack.widget(5)
     box = {c.itemData(0) if c.itemData(0) is not None else "mic": c for c in page.findChildren(QComboBox)}
-    box["alt+c"].setCurrentIndex(box["alt+c"].findData("right ctrl"))
+    field = next(f for f in page.findChildren(KeyField) if f.which == "hotkey")
+    field.use("right ctrl")
     assert hub.settings["hotkey"] == "right ctrl" and "Right Ctrl" in texts(hub.stack.widget(0))
     box["af_heart"].setCurrentIndex(2)
     box["mic"].setCurrentIndex(1)
@@ -111,7 +116,7 @@ def test_settings_save_and_update_the_home_page(hub):
     switch = next(c for c in page.findChildren(QCheckBox) if "Windows starts" in c.text())
     switch.click()
     assert hub.settings["launch_at_startup"] is True and saved == ["hotkey", "voice", "mic_device", "launch_at_startup"]
-    every = {"hotkey", "agent_hotkey", "pilot_hotkey", "mic_device", "language", "whisper_model", "ollama_model",
+    every = {"mic_device", "language", "whisper_model", "ollama_model",
              "ollama_keep_alive", "voice", "email_app"}
     assert len(page.findChildren(QComboBox)) == len(every) and len(page.findChildren(QCheckBox)) == 6
 
@@ -120,6 +125,7 @@ def test_status(hub):
     for text, want, warned in (("Loading large-v3-turbo…\nChecking Ollama…", "Getting ready", False),
                                ("large-v3-turbo ready on GPU\nCleanup: qwen2.5:7b-instruct ready", "Ready", False),
                                ("large-v3-turbo ready on GPU\nCleanup: Ollama is not running", "Needs attention", True),
+                               ("Downloading the speech model, 40%\nCleanup: AI cleanup is off", "Getting ready", False),
                                ("large-v3-turbo ready on GPU\nCleanup: qwen2.5:7b-instruct ready", "Ready", False)):
         hub.set_status(text)
         assert hub.status.accessibleName() == want and hub.notice.isVisibleTo(hub) == warned
@@ -154,7 +160,7 @@ def test_days_and_search(hub):
 
 
 def test_navigation_and_start(hub):
-    for i in range(6):
+    for i in range(7):
         hub.nav.button(i).click()
         assert hub.stack.currentIndex() == i and hub.nav.checkedId() == i
     hub.start.click()
@@ -180,3 +186,39 @@ def test_long_history_opens_quickly(hub):
     t = time.time()
     hub.refresh()
     assert time.time() - t < 1.0
+
+
+def test_recording_a_hotkey_in_settings(hub):
+    hub.open_page(5)
+    fields = {f.which: f for f in hub.stack.widget(5).findChildren(KeyField)}
+    f, e = fields["pilot_hotkey"], hub.ctl.hotkeys
+    press = lambda *moves: [e._on_event(types.SimpleNamespace(name=m[1:], event_type="down" if m[0] == "+" else "up", scan_code=0)) for m in moves]
+    f.button.click()
+    assert f.listening and "Press the keys you want" in texts(f)
+    press("+ctrl", "+shift")
+    assert "Shift" in texts(f)
+    press("+j", "-j", "-shift", "-ctrl")
+    assert hub.settings["pilot_hotkey"] == "ctrl+shift+j" and not f.listening and "J" in texts(f)
+    assert {"Ctrl", "Shift", "J"} <= set(texts(hub.stack.widget(0)))  # the list of shortcuts on the home page follows
+    f.button.click()
+    press("+alt", "+c", "-c", "-alt")
+    assert hub.settings["pilot_hotkey"] == "ctrl+shift+j" and "clashes with Dictation" in f.note.text()
+    f.button.click()
+    press("+esc", "-esc")
+    assert hub.settings["pilot_hotkey"] == "ctrl+shift+j" and not f.listening
+    f.button.click()
+    hub.open_page(0)  # leaving the page stops listening, so the keyboard isn't left blocked
+    assert not f.listening and e._rec is None
+    f.off.click()
+    assert hub.settings["pilot_hotkey"] == "" and "PC Pilot" not in [n for n, *_ in H.shortcuts(hub.settings)]
+    f.reset.click()
+    assert hub.settings["pilot_hotkey"] == "alt+x"
+
+
+def test_how_to_use_shows_what_is_missing(hub):
+    hub.open_page(6)
+    t = texts(hub.stack.widget(6))
+    assert "Needs a Claude API key" in t and "Needs Ollama" not in t and "Dictate" in t
+    hub.ctl.has_key = lambda: True
+    hub.open_page(0), hub.open_page(6)
+    assert "Needs a Claude API key" not in texts(hub.stack.widget(6))

@@ -31,6 +31,7 @@ ICONS = {
     "wave": "M3 10.500v3M6.600 8v8M10.200 4.500v15M13.800 8v8M17.400 5.500v13M21 10.500v3",
     "search": "M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.300 15.300 20.500 20.500",
     "copy": "M9 8.500h9.500a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.500a1 1 0 0 1 1-1zM5 15.500a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9.500a1 1 0 0 1 1 1",
+    "help": "M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17zM9.600 9.600c.1-1.400 1.100-2.200 2.400-2.200 1.400 0 2.400.9 2.400 2.100 0 1.800-2.400 1.900-2.400 3.900M12 16.400v.01",
     "check": "M5 12.500l4.500 4.500L19 7.500",
 }
 DOTS = '<circle cx="5.500" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="18.500" cy="12" r="1.600"/>'
@@ -171,6 +172,16 @@ QPushButton#choice:hover { border-color: #C4BFB2; }
 QPushButton#choice:checked { border: 2px solid #1A1A1A; background: #FFFFFF; }
 #choicetitle { font-weight: 600; background: transparent; }
 #choiceex { font-size: 13px; color: #6F6C64; background: transparent; }
+QPushButton:disabled { color: #A8A49A; background: #F5F4F0; border-color: #EAE7DF; }
+QPushButton#primary:disabled { color: #FFFFFF; background: #B9B5AA; border-color: #B9B5AA; }
+QPushButton#keys { padding: 0; text-align: left; }
+QPushButton#keys[listening="true"] { border: 2px solid #FFA946; background: #FFF9F0; }
+#warnnote { color: #A85F00; font-size: 13px; }
+#needs { color: #A85F00; background: #FFF3E2; border: 1px solid #F3D3A4; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+QProgressBar { background: #EAE7DF; border: none; border-radius: 3px; }
+QProgressBar::chunk { background: #1A1A1A; border-radius: 3px; }
+QDoubleSpinBox { background: #FFFFFF; border: 1px solid #DEDACF; border-radius: 9px; padding: 8px 11px; }
+QDoubleSpinBox:focus { border-color: #1A1A1A; }
 QCheckBox { spacing: 11px; background: transparent; }
 QCheckBox::indicator { width: 36px; height: 20px; image: url(%off%); }
 QCheckBox::indicator:checked { image: url(%on%); }

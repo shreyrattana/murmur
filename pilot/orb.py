@@ -80,14 +80,14 @@ class Orb(QWidget):
 
     W, TOP, R = 460, 82, 25
 
-    def __init__(self, spot: str = "center", save_spot=lambda s: None):
+    def __init__(self, spot: str = "center", save_spot=lambda s: None, talk_keys=lambda: ""):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("PC Pilot")
         self.setStyleSheet(STYLE)
-        self.spot, self.save_spot = spot, save_spot
+        self.spot, self.save_spot, self.talk_keys = spot, save_spot, talk_keys
         self.mode = "hidden"
         self.levels = lambda: []
         self.bars = [0.0] * BARS
@@ -154,7 +154,7 @@ class Orb(QWidget):
     # --- what it is doing -------------------------------------------------------------------------------------
     def listening(self, levels, hands_free: bool = False) -> None:
         self.levels = levels
-        self._set("listening", "Listening. Alt+X when done" if hands_free else "Listening")
+        self._set("listening", f"Listening. {self.talk_keys()} when done" if hands_free and self.talk_keys() else "Listening")
 
     def thinking(self, label: str = "One moment") -> None:
         self._set("thinking", label)
@@ -172,7 +172,7 @@ class Orb(QWidget):
 
     def question(self, text: str) -> None:
         self._set("asking", "Needs an answer", text)
-        self.field.setPlaceholderText("Type it, or hold Alt+X and say it")
+        self.field.setPlaceholderText(f"Type it, or hold {self.talk_keys()} and say it" if self.talk_keys() else "Type your answer")
         self._buttons(field=True, yes="Reply")
         self._focus()
 

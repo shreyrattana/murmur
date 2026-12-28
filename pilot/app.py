@@ -121,7 +121,7 @@ class _NoKey(Exception):
 class Pilot(QObject):
     task_started = Signal()
 
-    def __init__(self, settings: Settings, ledger: Ledger, make_runner=None, get_board=lambda: None):
+    def __init__(self, settings: Settings, ledger: Ledger, make_runner=None, get_board=lambda: None, talk_keys=lambda: ""):
         super().__init__()
         self.settings, self.ledger = settings, ledger
         self.get_board = get_board  # Murmur's full-screen board, where explanations are drawn
@@ -134,7 +134,7 @@ class Pilot(QObject):
         self.gate = Gate(Inspector(), ask_every_action=settings.ask_every_action)
         self.make_runner = make_runner or self._runner
         self.panel = Panel(self)
-        self.orb = Orb(settings.orb_spot, self._save_spot)
+        self.orb = Orb(settings.orb_spot, self._save_spot, talk_keys)
         self.pointer = Pointer()
         self._esc = 0.0
         b = self.bridge = Bridge()
@@ -399,7 +399,7 @@ class Panel(QWidget):
         hwnd = int(self.winId())
         self.hotkeys = [bool(user32.RegisterHotKey(hwnd, 1, CTRL_ALT, 0x51)),
                         bool(user32.RegisterHotKey(hwnd, 2, CTRL_ALT, 0x50))]
-        self.log("model", "Hold Alt+X and say what you want done, or press Ctrl+Alt+P and type it.\n"
+        self.log("model", "Hold your PC Pilot keys and say what you want done, or press Ctrl+Alt+P and type it.\n"
                           "While it works, it sends pictures of your main screen to Claude, so close anything private first.\n"
                           "To stop it, press Esc twice or Ctrl+Alt+Q, or push the mouse into the top-left corner.")
         self.refresh()

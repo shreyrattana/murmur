@@ -10,7 +10,10 @@ from PySide6.QtWidgets import (
 )
 
 from .audio import input_devices
-from .config import HOTKEY_PRESETS, ICON_PATH, LANGUAGES, WHISPER_MODELS
+from . import getting, guide
+from .config import ICON_PATH, LANGUAGES, WHISPER_MODELS
+from .hotkeys import KINDS, said
+from .keyfield import KeyField
 from .look import FAINT, INK, Banner, Caps, app_name, card, icon, label, mark, picture, quiet_title_bar, rule, stylesheet, tool
 
 STYLE_CHOICES = [
@@ -26,29 +29,10 @@ CATEGORIES = [
 ]
 
 
-def _pretty(tok):
-    return {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "windows": "Win", "right ctrl": "Right Ctrl",
-            "right alt": "Right Alt"}.get(tok, tok.upper() if len(tok) == 1 else tok.title())
-
-
-def keys_of(hotkey):
-    return [_pretty(t.strip()) for t in hotkey.split("+") if t.strip()]
-
-
 def shortcuts(settings):
     """[(name, keys, what it does)] for the shortcuts that are switched on."""
-    talk = keys_of(settings["hotkey"])
-    letter = settings["hotkey"].split("+")[-1].strip() not in ("ctrl", "shift", "alt", "windows", "right ctrl", "right alt")
-    command = "Ctrl" if "Alt" in talk else "Alt"
-    rows = [
-        ("Dictate", talk, "Hold, speak, let go. The text appears where your cursor is."),
-        ("Hands-free", talk + [talk[-1] if letter else "twice"], "Double-tap, talk as long as you like, then press it again to paste. Esc cancels."),
-        ("Command mode", [command] + talk, "Select text and say what to change, or ask for new text."),
-        ("Assistant", keys_of(settings["agent_hotkey"]), "Hold and say what to do: open apps, search, play music, write emails."),
-        ("PC Pilot", keys_of(settings["pilot_hotkey"]), "Hold and say a bigger job, or ask it to explain something and it draws it for you."),
-        ("Paste last", keys_of(settings["paste_last_hotkey"]), "Paste your last dictation again."),
-    ]
-    return [r for r in rows if r[1]]
+    names = {"Dictate hands-free": "Hands-free", "Change text by voice": "Command mode", "Paste again": "Paste last"}
+    return [(names.get(t[0], t[0]), t[1], t[2]) for t in guide.topics(settings) if t[0] not in ("Explain it to me", "Stop")]
 
 
 def scroll_page(fill, width=1046):
@@ -226,7 +210,8 @@ class Hub(QMainWindow):
         inside.addWidget(self.stack)
         h.addWidget(panel, 1)
         self.setCentralWidget(root)
-        for make in (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings):
+        self.makers = (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings, self._guide)
+        for make in self.makers:
             self.stack.addWidget(make())
         self.nav.idClicked.connect(self.open_page)
         self.set_status("Starting…")
@@ -254,6 +239,7 @@ class Hub(QMainWindow):
         v.addWidget(rule())
         v.addSpacing(4)
         v.addWidget(self._rail_button("Ask PC Pilot", "sparkles", self.ctl.ask_pilot))
+        v.addWidget(self._rail_button("How to use", "help", page=len(self.PAGES) + 1))
         v.addWidget(self._rail_button("Settings", "gear", page=len(self.PAGES)))
         self.status = self._rail_button("Getting ready", "dot", self._show_status)
         v.addWidget(self.status)
@@ -293,10 +279,25 @@ class Hub(QMainWindow):
         self.stack.setCurrentIndex(page)
         if page == 0:
             self.refresh()
+        elif page == len(self.PAGES) + 1:
+            self._remake(page)  # what is set up may have changed since
+
+    def _remake(self, page):
+        old, now = self.stack.widget(page), self.stack.currentIndex()
+        self.stack.insertWidget(page, self.makers[page]())
+        self.stack.removeWidget(old)
+        old.deleteLater()
+        self.stack.setCurrentIndex(now)
+
+    def reload(self):
+        """Settings were changed somewhere else, so show them."""
+        for page in (1, 2, 5, 6):
+            self._remake(page)
+        self._update_keys()
 
     def set_status(self, text):
         low = text.lower()
-        if any(k in low for k in ("failed", "error", "not installed", "not running", "not found")):
+        if any(k in low for k in ("failed", "error", "not installed", "not running", "not downloaded")):
             name, colour = "Needs attention", "#D0342C"
         elif any(k in low for k in ("loading", "starting", "checking")):
             name, colour = "Getting ready", "#E2951F"
@@ -327,6 +328,9 @@ class Hub(QMainWindow):
             row.addWidget(picture("warn", 19, "#A85F00"))
             self.notice_text = label("", wrap=True)
             row.addWidget(self.notice_text, 1)
+            fix = QPushButton("Open setup")
+            fix.clicked.connect(lambda: self.ctl.run_setup())
+            row.addWidget(fix)
             lay.addWidget(self.notice)
             columns = QHBoxLayout()
             columns.setSpacing(24)
@@ -417,7 +421,7 @@ class Hub(QMainWindow):
         return c
 
     def _update_keys(self):
-        talk = " + ".join(keys_of(self.settings["hotkey"]))
+        talk = said(self.settings["hotkey"])
         self.banner_text.setText(f"Hold {talk} in any app, say it, and let go.")
         self.start.setToolTip(f"Listens hands-free in the app you were using. Press {talk} when you're done, or Esc to cancel.")
         while self.keys_box.count():
@@ -578,8 +582,9 @@ class Hub(QMainWindow):
 
 
         def fill(lay):
-            hk = " + ".join(keys_of(self.settings["agent_hotkey"]))
-            heading(lay, "Assistant", f"Hold {hk}, say what you want done, and let go. It runs on this PC with your local AI. "
+            hk = said(self.settings["agent_hotkey"])
+            heading(lay, "Assistant", (f"Hold {hk}, say" if hk else "Choose a hotkey for it in Settings, hold it, say")
+                    + " what you want done, and let go. It runs on this PC with your local AI. "
                     "Before anything you can't undo, such as sending, deleting or buying, it stops and asks first.")
             grid = QGridLayout()
             grid.setHorizontalSpacing(14)
@@ -690,6 +695,29 @@ class Hub(QMainWindow):
         cb.toggled.connect(lambda v: self._save(key, v))
         return cb
 
+    def _guide(self):
+        def fill(lay):
+            heading(lay, "How to use", "Everything Murmur can do, with your keys. You can change the keys in Settings.")
+            gone = guide.missing(self.ctl)
+            grid = QGridLayout()
+            grid.setSpacing(14)
+            for i, t in enumerate(guide.topics(self.settings)):
+                grid.addWidget(guide.topic_card(*t, gone), i // 2, i % 2)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            lay.addLayout(grid)
+            row = QHBoxLayout()
+            again = QPushButton("Run the guided setup again")
+            again.clicked.connect(lambda: self.ctl.run_setup())
+            row.addWidget(again)
+            row.addStretch(1)
+            lay.addLayout(row)
+        return scroll_page(fill, 860)
+
+    def _keys_changed(self):
+        self._update_keys()
+        self._remake(1)
+
     def _settings(self):
         def group(lay, title, rows):
             lay.addWidget(label(title, "section"))
@@ -716,17 +744,22 @@ class Hub(QMainWindow):
 
         def fill(lay):
             from .voice import VOICES
+            from .welcome import voice_getter
             heading(lay, "Settings", "Changes save as you make them.")
-            keys = self._update_keys
+            def keys(which, note):
+                f = KeyField(which, self.settings, self.ctl.hotkeys, self._save)
+                f.changed.connect(lambda _: self._keys_changed())
+                return KINDS[which], f, note
+            setup = QPushButton("Run the guided setup")
+            setup.clicked.connect(lambda: self.ctl.run_setup())
             panel = QPushButton("Open activity and settings")
             panel.clicked.connect(self.ctl.show_pilot_panel)
             models = self.ctl.polisher.models() or [self.settings["ollama_model"]]
             group(lay, "Keys", [
-                ("Dictation", self._combo(HOTKEY_PRESETS, "hotkey", keys), "Hold to talk. Double-tap for hands-free."),
-                ("Assistant", self._combo([("alt+v", "Alt + V"), ("alt+x", "Alt + X"), ("alt+a", "Alt + A"), ("alt+q", "Alt + Q")],
-                                          "agent_hotkey", keys), "Hold to tell Murmur what to do."),
-                ("PC Pilot", self._combo([("alt+x", "Alt + X"), ("alt+a", "Alt + A"), ("alt+q", "Alt + Q"), ("", "Off")],
-                                         "pilot_hotkey", keys), "Hold to give PC Pilot a job. It needs a different key from the assistant."),
+                keys("hotkey", "Click it and press any combination. Hold to talk, double-tap for hands-free."),
+                keys("agent_hotkey", "Hold to tell Murmur what to do."),
+                keys("pilot_hotkey", "Hold to give PC Pilot a job."),
+                keys("paste_last_hotkey", None),
             ])
             group(lay, "Listening", [
                 ("Microphone", self._combo([(None, "Windows default microphone")] + input_devices(), "mic_device"), None),
@@ -749,12 +782,16 @@ class Hub(QMainWindow):
             ])
             group(lay, "Assistant and PC Pilot", [
                 ("Voice for explanations", self._combo(VOICES, "voice", self.ctl.try_voice), "Runs on this PC. Pick one to hear it."),
+                *([] if getting.has_voice() else [("", voice_getter(), "Until then, explanations use Windows' basic voice.")]),
                 ("Emails open in", self._combo([("gmail", "Gmail (in your browser)"), ("outlook", "Outlook.com (in your browser)"),
                                                 ("default", "My default email app")], "email_app"),
                  "The assistant writes a draft there. It never sends by itself."),
                 ("PC Pilot", panel, "Your Claude API key, spending limits and past jobs."),
             ])
-            group(lay, "Startup", [("", self._switch("launch_at_startup", "Start Murmur when Windows starts"), None)])
+            group(lay, "Startup and setup", [
+                ("", self._switch("launch_at_startup", "Start Murmur when Windows starts"), None),
+                ("Guided setup", setup, "Add Ollama or a Claude key later, or check your microphone."),
+            ])
         return scroll_page(fill, 860)
 
     def _save(self, key, value):

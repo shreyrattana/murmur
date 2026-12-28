@@ -81,6 +81,11 @@ class Recorder:
         rms = float(np.sqrt(np.mean(mono * mono)) + 1e-9)
         self.levels.append(rms)
 
+    def forget(self):
+        """Drop what was heard so far. The setup's level meter only needs the loudness."""
+        with self._lock:
+            self._chunks = []
+
     @property
     def active(self):
         return self._stream is not None

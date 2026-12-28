@@ -221,5 +221,5 @@ export class SketchView {
     }
   }
 
-  keys() { return '<b>Alt+X</b> ask about it'; }
+  keys() { return this.p.talk ? `<b>${this.p.talk}</b> ask about it` : ''; }
 }

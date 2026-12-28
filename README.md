@@ -1,106 +1,113 @@
-# Murmur: free, local voice dictation for Windows
+# Murmur
 
-Murmur turns speech into clean, formatted text in any app. Everything runs on this PC, with Whisper for speech and a local AI (Ollama) for cleanup. Nothing is sent online and there's no subscription, except for jobs you send to PC Pilot (Alt + X), which use Claude.
+**Talk instead of typing, anywhere in Windows.** Hold a key, say it, let go, and clean text appears where your cursor is. It can also do jobs on your PC for you, and explain things by drawing them.
 
-## Start it
-Double-click **Murmur** on the Desktop. It lives in the system tray (bottom-right, near the clock). Close the window and it keeps running.
-To have it start with Windows, open Settings and turn on "Start Murmur when Windows starts".
+![Murmur's main window](docs/home.png)
 
-## Keys
-| Keys | What it does |
+| | What it does | What it needs | Cost |
+|---|---|---|---|
+| **Dictation** | Speech to text in any app, without the ums and false starts | Nothing else | Free |
+| **Assistant** | Small jobs by voice: open apps, search, music, email drafts. Also smarter dictation clean-up | [Ollama](https://ollama.com), a free AI that runs on your PC | Free |
+| **PC Pilot** | Claude sees your screen and does bigger jobs, or explains something by drawing it | Your own Claude API key | Pay Anthropic for what you use |
+
+You choose. Ollama and the Claude key are both optional, and you can add either one later.
+
+## Install
+You need Windows 10 or 11 (64-bit, Intel or AMD) and a few GB of free space.
+
+1. Click the green **Code** button above, then **Download ZIP**. Extract it to a folder you'll keep, such as `Documents\Murmur`.
+2. Double-click **Install Murmur** in that folder. It finds or installs Python, downloads what Murmur needs (about 400 MB), and adds a shortcut to your desktop. Windows may warn you because the file came from the internet. You can read what it does first in [install.ps1](install.ps1).
+3. Murmur opens and walks you through the setup.
+
+The setup checks your microphone, helps you add Ollama or a Claude key, lets you choose your hotkeys, and lets you try it. Everything it teaches is also under **How to use** in the app.
+
+![Choosing hotkeys during setup](docs/hotkeys.png)
+
+## Free, with Ollama
+The setup does this with you. By hand:
+1. Install Ollama from https://ollama.com/download/windows.
+2. In Murmur, choose a model and click **Download it**, or run `ollama pull qwen2.5:7b-instruct`. With less than about 8 GB of graphics memory, choose Light (`qwen2.5:3b-instruct`), which is licensed for non-commercial use only.
+
+Optional: `ollama pull qwen3:8b` (5.2 GB) makes the assistant's maths explanations better, and helps PC Pilot choose the cheapest Claude model.
+
+## With your own Claude API key
+1. Sign in to the [Claude Console](https://platform.claude.com) and add some credit under Billing. The Console is separate from claude.ai.
+2. [Create an API key](https://platform.claude.com/keys/api-keys) and paste it into Murmur's setup.
+
+- **Where the key goes:** Windows Credential Manager on your PC. It's only ever sent to Anthropic. Don't also save it as `ANTHROPIC_API_KEY`: other tools read that, and could spend your credit.
+- **What it costs:** opening an app or playing a song is well under a cent. A drawn explanation is about 3 cents, and a job with many steps is 10 cents or more.
+- **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both. It only counts its own spending, so the Console has the final number.
+
+| Job | Model it picks |
 |---|---|
-| Hold **Alt + C** | Talk. Let go and the text is pasted where your cursor is |
-| **Alt + double-tap C** | Hands-free: talk as long as you like, then press **Alt + C** to stop and paste |
-| **Ctrl + Alt + C** | Command mode: select text and say what to change ("make this shorter"), or ask for new text with nothing selected |
-| **Esc** | Cancel |
-| Hold **Alt + V** | Assistant: say what to do and let go ("open Discord", "play my liked songs", "click Export") |
-| **Alt + double-tap V** | Hands-free assistant; **Alt + V** again to finish |
-| Hold **Alt + X** | PC Pilot: say a bigger job and let go. Claude does it with your mouse and keyboard |
-| **Alt + Shift + Z** | Paste the last dictation again |
-
-## Assistant (Alt + V)
-It uses your local AI to turn a spoken request into actions, then does them:
-- Apps and windows: open or switch apps, snap left/right, minimize, close, show the desktop
-- Web: Google, YouTube, Amazon, Maps, Reddit, GitHub or Spotify searches, and opening sites
-- Music and volume: play/pause, next, previous, mute, set or change the volume
-- Writing: email drafts (Gmail by default, never sent automatically), typing into the current app, replies
-- Clicking buttons, tabs and menu items by their name in the app you're using, plus keyboard shortcuts
-- Files and the PC: open folders, search for files, make folders, Settings pages, screenshot, lock, timers
-- Quick answers and maths
-
-### Explain on screen
-Say "explain …", "show me how … works", "solve …", or select a question and say "explain this". A board covers the screen and teaches it, read aloud:
-- **3D models that come apart** (drag to spin, E to take apart): car engine, electric motor, atom, animal cell, Earth's layers, solar system, PC, eye, DNA
-- **Physics simulations** with sliders and force arrows: circular motion, projectiles, pendulum, spring, slope with friction, collisions, orbits, free fall, waves, F = ma
-- **Worked maths**, solved exactly by SymPy and shown line by line (equations, derivatives, integrals, physics formulas). Press S to watch a matching simulation.
-- **Diagrams** for everything else, drawn step by step
-
-Keys: ← → step, Space pause, M mute, R replay, Esc close.
-
-Before anything you can't take back (send, delete, buy, post, shut down…), a card asks first: Enter to go, Esc to stop.
-It can't see the screen like a person, so it can only click things that have a name.
-
-## PC Pilot (Alt + X)
-Alt + V is free and runs on this PC, but it can't see the screen. PC Pilot can. It looks at your main screen and does bigger jobs with Claude.
-
-There is no window. Hold Alt + X and an orb appears at the top of the screen. It shows what it heard, then each step as it happens, and fades away when it's done. PC Pilot has its own orange pointer, and yours goes back to where you left it.
-- **Type instead:** Ctrl + Alt + P, or click the orb after a job.
-- **Change your mind:** hold Alt + X while it works and say so, for example "no, the live version".
-- **Move the orb:** drag it to the top-left or top-right corner.
-- **See past steps and costs, or change settings:** right-click the orb, or use the tray menu.
-- **Copy pictures into a document:** ask it to screenshot something, for example "screenshot the torque questions in my textbook and put them in a Word doc". It cuts out just that part, in full detail, and pastes it. Whatever you had copied is put back afterwards.
-
-**Set up once:** in Murmur's Settings, find PC Pilot and click Open activity and settings, then Settings, and paste a Claude API key from https://platform.claude.com/keys/api-keys. The key goes into Windows Credential Manager. Don't also save it as `ANTHROPIC_API_KEY`: Claude Code reads that and could start billing your API credits.
-
-### Ask it to explain something
-Hold Alt + X and say "explain …", "solve …", "walk me through this graph" or "where do I click to …". Claude draws it step by step and reads it aloud.
-- **Ideas and problems** go on a full-screen board, with real diagrams, graphs and worked maths.
-- **Things on your screen** are marked right where they are. If it's only pointing at a button, click as normal and the drawing goes away.
-- **Ask about it:** hold Alt + X while it's open, for example "why does that arrow point up?". It carries on with the same drawing.
-- **Keys:** ← → step, Space pause, M mute, R replay, Esc close.
-- **Voice:** Kokoro, a natural voice that runs on this PC. Choose another in Settings → Voice for explanations.
-
-This uses Sonnet and your Claude credits. "Explain" with Alt + V still uses the free local version, which is much more basic. Claude can make mistakes too, so check anything important.
-
-**It picks the cheapest model that should manage**, and hands over to the next one up if it gets stuck. You can also choose one in its activity window.
-
-| Job | Model |
-|---|---|
-| Sorting requests, small text jobs | `qwen3:8b` on this PC, free |
 | A few obvious steps, short questions | Haiku 5.5 |
-| Several steps, forms, comparing | Sonnet 5.6 |
+| Several steps, forms, comparing, explanations | Sonnet 5.6 |
 | Expert work | Opus 5.6 |
 
-**Staying in control**
-- **Stop:** press Esc twice, click the stop button under the orb, press Ctrl + Alt + Q, push the mouse into the top-left corner, or hold Alt + X and say "stop".
-- **Your mouse comes first:** if you move it, PC Pilot waits until you stop.
-- **Questions:** if it asks something, hold Alt + X and answer, or type.
-- **It asks first** before buttons such as Send, Buy, Delete, Install and Accept, before terminal commands, before pressing Enter in chat or email, and when it can't tell what it is about to click. If a button has no name, it reads the words around it on screen (on this PC) before deciding to ask. Allowing a step always takes a click. A spoken "yes" isn't enough, in case it mishears.
+If a model gets stuck, it hands over to the next one up.
+
+## Keys
+| Keys | What they do |
+|---|---|
+| Hold **Alt + C** | Dictate. Let go and the text is pasted |
+| **Alt + double-tap C** | Hands-free. Press **Alt + C** again to finish |
+| **Ctrl + Alt + C** | Change selected text by voice ("make this shorter"), or write something new |
+| Hold **Alt + V** | Assistant: say a small job |
+| Hold **Alt + X** | PC Pilot: say a bigger job, or "explain …" |
+| **Alt + Shift + Z** | Paste the last dictation again |
+| **Esc** | Cancel. Press it twice to stop PC Pilot |
+
+**These are only the defaults.** In Settings, click a hotkey and press any combination you like: `Ctrl + Shift + Space`, `Win + J`, `F8`, or just `Ctrl + Win`. Murmur tells you if it clashes with something.
+
+## What you can say
+**Dictation** fixes itself as you talk. "At 4, sorry, 5" becomes "at 5", "first… second…" becomes a list, and "new line", "new paragraph" and "scratch that" work. Add names it should spell your way under Dictionary, blocks of text under Snippets, and choose how formal it is for each kind of app under Style.
+
+**The assistant** opens and arranges windows, searches sites, controls music and volume, drafts emails (it never sends them), clicks buttons by name, finds files, and sets timers. It asks before anything you can't take back. It can't see your screen.
+
+**PC Pilot** can. An orb at the top of the screen shows each step, and it has its own orange pointer.
+- "Open Spotify and play something calm"
+- "Screenshot the torque questions in my textbook and put them in a Word doc"
+- "Explain why a spinning ball curves", "solve this", "where do I click to change my wallpaper?"
+
+Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while one is open to ask about it.
+
+![A worked problem on the explanation board](docs/explain.png)
+
+## Staying in control of PC Pilot
+- **Stop it:** press Esc twice, click stop under the orb, press Ctrl + Alt + Q, or push the mouse into the top-left corner.
+- **Change your mind:** hold its keys while it works and say so.
+- **It asks first** before buttons such as Send, Buy, Delete, Install and Accept, before terminal commands, before pressing Enter in chat or email, and when it can't tell what it would click. Allowing a step always takes a click, never a spoken "yes".
 - **It won't** type passwords, card numbers or keys, or use password managers, Windows Security, or Murmur's own windows.
-- **Money:** it checks with you when a task passes $1 and stops for the month at $100. Change both in its Settings. It only counts its own spending.
 
-**Know the limits**
-- It uses your real PC and your signed-in accounts. A web page can contain text meant to trick it. The checks lower that risk but don't remove it, so watch it on anything important, or turn on "Ask me before every action".
-- The checks read button names, so a risky button with a harmless name can get past them.
-- It sends pictures of your main screen to Claude while it works. Opus 5.6 requires Anthropic to keep requests for 30 days.
-- It sees only the main screen, and can't control apps running as administrator.
-- Don't type while it works, or your typing will mix with its typing.
-- The orb and pointer don't show up in screenshots or recordings, so that Claude can't see them.
+**Know the limits.** It uses your real PC and your signed-in accounts. Text on a web page can try to trick it. The checks lower that risk but don't remove it: a risky button with a harmless name can get past them. Watch it on anything important, or turn on "Ask me before every action". It sees only the main screen and can't control apps running as administrator. Claude can make mistakes, so check what it tells you.
 
-## What the cleanup does
-- Removes um, uh, like, you know, false starts and stutters
-- Keeps only what you meant when you correct yourself ("at 4, sorry, 5" becomes "at 5"), but keeps a real "sorry"
-- Uses your pauses for sentences and paragraphs
-- Turns spoken points ("first… second…") into numbered or bulleted lists
-- Writes times, numbers and emails normally ("three p m" becomes "3 pm")
-- Understands "new line", "new paragraph" and "scratch that"
-- **Dictionary**: names and jargon spelled your way. **Snippets**: say a cue and it types a whole block of text.
-- **Style**: formal, casual or very casual depending on the app (WhatsApp/Discord, Slack/Teams, email, everything else)
+## Privacy
+- **Dictation, the assistant and the voice run on your PC.** Your recordings aren't saved or sent anywhere. What you dictated is kept in a history on your PC, which you can clear.
+- **PC Pilot sends your request and pictures of your main screen to Anthropic** while it works, using your key. Anthropic's own terms cover what happens to them there. Close anything private first.
+- Murmur has no account, no tracking, and no server of its own. It goes online for downloads, for PC Pilot, and to open websites you ask for.
+- To hear your hotkeys, it watches the keyboard all the time. It doesn't record what you type.
 
-## Requirements
-- Ollama running with `qwen2.5:7b-instruct` (Murmur starts Ollama itself if it isn't running)
-- An NVIDIA GPU makes it fast. It also runs on CPU with a smaller speech model (Settings → Speech model)
+## If something's wrong
+| Problem | Try |
+|---|---|
+| Nothing happens when you hold the keys | Check that Murmur is in the tray by the clock. Another app may use the same keys, so try different ones |
+| It doesn't hear you | Settings → Run the guided setup, and check the microphone bar. In Windows Settings → Privacy & security → Microphone, let desktop apps use it |
+| It's slow | Without an NVIDIA card, choose the Small speech model in Settings. With one, run **Install Murmur** again and say yes to the NVIDIA libraries |
+| "Needs attention" | Hover over the red dot at the bottom left to see why |
+| Anything else | Look in `data\murmur.log`. It doesn't contain what you said, but read it before you share it |
 
-Files: `data/` holds settings, history, models and `murmur.log` (check it if anything misbehaves). `data/voice/` holds the voice (delete it and Murmur goes back to the Windows voice). `app/` is Murmur, `pilot/` is PC Pilot, and `data/pilot/` holds its settings and spending.
+**Update:** download the new ZIP, extract it over the old folder, and run **Install Murmur** again. Your settings are in `data` and stay as they are.
 
-Tests: `.venv\Scripts\python -m pytest tests`
+**Remove:** in PC Pilot's settings, click "Remove the saved key". Turn off "Start Murmur when Windows starts", quit Murmur from the tray, then delete the folder and the two shortcuts. Ollama is a separate app that you uninstall in Windows Settings.
+
+## For developers
+`app/` is Murmur, `pilot/` is PC Pilot, `web/` is the explanation board, and `data/` (never uploaded) holds settings, history and models. Murmur restarts itself when its code changes.
+
+```powershell
+.venv\Scripts\python -m pip install pytest
+.venv\Scripts\python -m pytest tests
+```
+
+GitHub also installs it on a clean Windows PC and runs the tests after every change. That covers Python 3.12 and 3.13 without a graphics card. Speech, Ollama and PC Pilot in daily use have been tried on one Windows 11 PC with an NVIDIA card.
+
+[MIT License](LICENSE). Other people's work that Murmur uses is listed in [THIRD_PARTY.md](THIRD_PARTY.md). Murmur isn't made by or connected to Anthropic, Ollama or OpenAI.

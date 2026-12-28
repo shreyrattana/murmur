@@ -1,11 +1,9 @@
 """Turns a raw transcript into the text you meant: rules first, then a local LLM via Ollama."""
 import re
-import subprocess
-import threading
-import time
 
 import requests
 
+from . import getting
 from .config import log
 
 # ------------------------------------------------------------------ rules
@@ -143,18 +141,13 @@ class Polisher:
         self.settings = settings
         self.available = False
         self.status = "Not checked"
-        self._started_server = False
 
     @property
     def url(self):
         return self.settings["ollama_url"].rstrip("/")
 
     def models(self):
-        try:
-            r = requests.get(self.url + "/api/tags", timeout=1.5)
-            return [m["name"] for m in r.json().get("models", [])]
-        except Exception:
-            return []
+        return getting.ollama_models(self.url) or []
 
     def ensure(self):
         """Make sure Ollama is running and the cleanup model is loaded into memory."""
@@ -162,27 +155,15 @@ class Polisher:
             self.available = False
             self.status = "AI cleanup is off"
             return
-        names = self.models()
-        if not names and not self._started_server:
-            try:
-                subprocess.Popen(["ollama", "serve"], creationflags=0x08000000,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self._started_server = True
-                for _ in range(40):
-                    time.sleep(0.25)
-                    names = self.models()
-                    if names:
-                        break
-            except FileNotFoundError:
-                self.status = "Ollama is not installed"
+        names = getting.start_ollama(self.url)
         model = self.settings["ollama_model"]
-        if not names:
+        if names is None:
             self.available = False
-            self.status = self.status if "not installed" in self.status else "Ollama is not running"
+            self.status = "Ollama is not running" if getting.ollama_exe() else "Ollama is not installed"
             return
         if model not in names:
             self.available = False
-            self.status = f"Model {model} not found in Ollama"
+            self.status = f"{model} is not downloaded yet"
             return
         try:
             # warm up with the exact options used later, so the model isn't reloaded on first use
@@ -222,7 +203,7 @@ class Polisher:
         n_out = word_count(re.sub(r"(?m)^\s*\d+\.\s", "", out))
         # Guard: if the model answered/expanded instead of cleaning, fall back to rules.
         if not out or (n_in >= 5 and (n_out > n_in * 1.35 + 3 or n_out < n_in * 0.3)):
-            log.warning("LLM output rejected (%d -> %d words): %r", n_in, n_out, out[:200])
+            log.warning("LLM output rejected (%d -> %d words)", n_in, n_out)
             return None
         return out
 

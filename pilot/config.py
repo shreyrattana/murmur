@@ -48,7 +48,7 @@ def cost_of(model_id: str, usage) -> float:
 class Settings:
     local_model: str = "qwen3:8b"
     ollama_url: str = "http://127.0.0.1:11434"
-    month_cap: float = 100.0  # stop for the month at this much spend
+    month_cap: float = 10.0  # stop for the month at this much spend
     task_cap: float = 1.0  # ask before a single task goes past this
     ask_every_action: bool = False
     orb_spot: str = "center"  # or "left" / "right", along the top of the screen

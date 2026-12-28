@@ -94,7 +94,7 @@ class Voice(QObject):
         self.on_done, self.settings = on_done, settings
         self.basic = WindowsVoice(on_done)
         self.model = None
-        self.broken = not (os.path.exists(MODEL) and os.path.exists(STYLES))
+        self.broken = False
         self.turn = 0  # goes up with every say() and stop(), so late sound is dropped
         self.cache = {}
         self.jobs, self.order = queue.PriorityQueue(), itertools.count()
@@ -131,7 +131,7 @@ class Voice(QObject):
         self.basic.stop()
 
     def _natural(self):
-        return not self.broken and self.settings["voice"] != "windows"
+        return not self.broken and self.settings["voice"] != "windows" and os.path.exists(MODEL) and os.path.exists(STYLES)
 
     def _add(self, urgency, *job):
         self.jobs.put((urgency, next(self.order), job))

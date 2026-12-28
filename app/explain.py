@@ -91,7 +91,7 @@ def generate(topic, selection, settings, ollama_url):
         m = re.search(r"\{.*\}", raw, re.S)
         d = json.loads(m.group(0))
     d = repair(d)
-    log.info("diagram for %r: %s", topic, json.dumps(d)[:1500])
+    log.info("diagram: %d characters", len(json.dumps(d)))
     return d
 
 
@@ -404,7 +404,7 @@ def route(request, selection, settings, url):
     q = request if not selection else f"{request}\n\nSelected text:\n<<<\n{selection[:1800]}\n>>>"
     msgs.append({"role": "user", "content": q})
     d = _chat(settings, url, msgs, 400)
-    log.info("explain route for %r: %s", request, json.dumps(d)[:600])
+    log.info("explain route: %s", d.get("mode") if isinstance(d, dict) else d)
     return d
 
 
@@ -631,11 +631,11 @@ def derive(question, settings, url, progress):
             log.info("derivation attempt %d used letters %s outside %s", attempt + 1, letters, allowed)
             continue
         if thinking:
-            log.info("derivation (reasoned) on attempt %d: %s", attempt + 1, ans)
+            log.info("derivation (reasoned) on attempt %d", attempt + 1)
             return spec
         # Without reasoning, only trust an answer that two separate attempts agree on.
         if any(a == ans for a, _ in answers):
-            log.info("derivation agreed on attempt %d: %s", attempt + 1, ans)
+            log.info("derivation agreed on attempt %d", attempt + 1)
             return spec
         answers.append((ans, spec))
     raise mathsteps.MathError("attempts didn't agree: " + " | ".join(a for a, _ in answers))
@@ -750,7 +750,7 @@ def setup_derivation(question, settings, url, model=None, feedback=None, progres
         d = _chat(s2, url, msgs, 9000, 0.6, think=True, fmt=False, progress=progress)
     else:
         d = _chat(s2, url, msgs, 600, 0.0)
-    log.info("derivation setup (%s): %s", s2["ollama_model"], json.dumps(d)[:700])
+    log.info("derivation setup (%s)", s2["ollama_model"])
     return d
 
 

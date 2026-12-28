@@ -133,7 +133,7 @@ class Agent:
             r"(?i)^\s*(this|that|it|here|the message|this message)\b", str((s.get("args") or {}).get("target", ""))))]
         if not steps and plan.get("reply"):
             steps = [{"tool": "say", "args": {"text": str(plan["reply"])}}]
-        log.info("agent plan for %r: %s", request, json.dumps(steps)[:800])
+        log.info("agent plan: %s", [s["tool"] for s in steps])  # what people say stays out of the log
         return steps, str(plan.get("reply", "")).strip()
 
     # ----------------------------------------------------------------- risk

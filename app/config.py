@@ -24,19 +24,11 @@ logging.basicConfig(
 )
 log = logging.getLogger("murmur")
 
-HOTKEY_PRESETS = [
-    ("alt+c", "Alt + C"),
-    ("ctrl+windows", "Ctrl + Win"),
-    ("right ctrl", "Right Ctrl"),
-    ("right alt", "Right Alt"),
-    ("ctrl+shift", "Ctrl + Shift"),
-]
-
 WHISPER_MODELS = [
-    ("large-v3-turbo", "Large v3 Turbo — most accurate (GPU)"),
-    ("distil-large-v3", "Distil Large v3 — English, fast"),
-    ("small.en", "Small — English, light on memory"),
-    ("base.en", "Base — English, runs on any PC"),
+    ("large-v3-turbo", "Large v3 Turbo: most accurate (GPU)"),
+    ("distil-large-v3", "Distil Large v3: English, fast"),
+    ("small.en", "Small: English, light on memory"),
+    ("base.en", "Base: English, runs on any PC"),
 ]
 
 LANGUAGES = [
@@ -53,6 +45,7 @@ LANGUAGES = [
 ]
 
 DEFAULTS = {
+    "setup_done": False,
     "hotkey": "alt+c",
     "command_modifier": "auto",
     "agent_hotkey": "alt+v",
@@ -90,6 +83,7 @@ class Settings:
             try:
                 with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
                     saved = json.load(f)
+                self._data["setup_done"] = True  # settings from before the guided setup existed
                 for k, v in saved.items():
                     if k == "styles" and isinstance(v, dict):
                         self._data["styles"].update(v)

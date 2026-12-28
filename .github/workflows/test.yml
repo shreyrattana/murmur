@@ -1,0 +1,44 @@
+name: Clean install and tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install the way a new user does
+        shell: cmd
+        run: call "Install Murmur.bat" -Yes -NoStart
+      - name: Check the shortcuts
+        shell: pwsh
+        run: |
+          $sh = New-Object -ComObject WScript.Shell
+          foreach ($place in 'Desktop', 'Programs') {
+            $link = $sh.CreateShortcut((Join-Path $sh.SpecialFolders($place) 'Murmur.lnk'))
+            if (-not (Test-Path $link.TargetPath)) { throw "No working shortcut in $place" }
+          }
+      - name: Run the tests
+        shell: pwsh
+        run: |
+          .venv\Scripts\python -m pip install --disable-pip-version-check pytest==9.2.0
+          .venv\Scripts\python -m pytest tests -q
+      - name: Press real hotkeys
+        shell: pwsh
+        run: .venv\Scripts\python tests\try_keys.py
+      - name: Start Murmur as a new user
+        shell: pwsh
+        run: .venv\Scripts\python tests\first_start.py

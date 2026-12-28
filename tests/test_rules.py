@@ -161,7 +161,7 @@ def test_routing():
 def test_settings_survive_bad_files(tmp_path):
     p = tmp_path / "x.json"
     p.write_text("{oops")
-    assert Settings.load(p).month_cap == 100
+    assert Settings.load(p).month_cap == 10
     p.write_text('{"month_cap": 20, "unknown": 1}')
     assert Settings.load(p).month_cap == 20
 

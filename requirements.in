@@ -1,0 +1,24 @@
+# What Murmur uses directly. requirements.txt is made from this file:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.12 --python-platform windows
+anthropic
+faster-whisper
+keyboard
+kokoro-onnx
+mss
+numpy
+onnxruntime
+pillow
+psutil
+PySide6
+pywin32
+requests
+sounddevice
+sympy
+uiautomation
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.Globalization
+winrt-Windows.Graphics.Imaging
+winrt-Windows.Media.Ocr
+winrt-Windows.Storage.Streams

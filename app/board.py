@@ -15,6 +15,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .config import ROOT, log
+from .hotkeys import said
 from .voice import Voice
 
 WEB = os.path.join(ROOT, "web")
@@ -57,6 +58,7 @@ class Board(QWidget):
     def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.settings = settings
         self.port = start_server()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -102,7 +104,7 @@ class Board(QWidget):
         self.view.setZoomFactor(max(1.0, min(1.6, scr.geometry().width() / 1920)))
         if not self.isVisible():
             self.before = user32.GetForegroundWindow()
-        payload = dict(payload, muted=self.muted)
+        payload = dict(payload, muted=self.muted, talk=said(self.settings["pilot_hotkey"]))
         if not lesson and not self.muted:
             for st in payload.get("steps") or []:
                 self.voice.prepare(st.get("say") or "")

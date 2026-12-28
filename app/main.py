@@ -10,13 +10,13 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import actions, audio, cleanup, system
+from . import actions, audio, cleanup, getting, system
 from .agent import Agent
 from . import explain
 from .confirm import ConfirmCard
 from .config import ICON_PATH, Settings, log
-from .hotkeys import HotkeyEngine
-from .hub import Hub, keys_of
+from .hotkeys import KINDS, HotkeyEngine, said
+from .hub import Hub
 from .look import make_icon
 from .overlay import Overlay
 from .store import Store
@@ -112,13 +112,28 @@ class Controller(QObject):
             log.exception("PC Pilot unavailable")
         self._pilot_ready.set()
         self.pilot_loaded.emit()
-        self._load_whisper()
+        if self.settings["setup_done"]:  # otherwise the guided setup asks which model to get first
+            self._load_whisper()
 
     def _load_whisper(self):
         def st(msg):
             self.whisper_status = msg
             self._emit_status()
-        self.transcriber.load(st)
+        self._pilot_ready.wait(60)
+        name, done = self.settings["whisper_model"], threading.Event()
+
+        def watch():
+            while not done.wait(1):
+                st(f"Downloading the speech model, {getting.speech_progress(name):.0%}")
+        watcher = None if getting.speech_installed(name) else threading.Thread(target=watch, daemon=True)
+        if watcher:
+            watcher.start()
+        said_last = []
+        self.transcriber.load(lambda msg: (said_last.append(msg), st(msg)))
+        done.set()
+        if watcher:
+            watcher.join()
+            st(said_last[-1])
 
     def _load_ai(self):
         self.ai_status = "Starting AI cleanup…"
@@ -131,7 +146,7 @@ class Controller(QObject):
         self.status.emit(f"{self.whisper_status}\n{self.ai_status}")
 
     def on_setting(self, key):
-        if key in ("hotkey", "agent_hotkey", "pilot_hotkey"):
+        if key in KINDS:
             self.hotkeys.reload()
         elif key in ("whisper_model", "device"):
             threading.Thread(target=self._load_whisper, daemon=True).start()
@@ -156,7 +171,7 @@ class Controller(QObject):
             self.overlay.flash("Still finishing the last one…", 1.2)
             return
         self.ctx = system.foreground_context()
-        log.info("hotkey down -> listening (app=%s, category=%s)", self.ctx["app"], self.ctx["category"])
+        log.info("hotkey down -> listening (category=%s)", self.ctx["category"])
         try:
             self.recorder.start(self.settings["mic_device"])
         except Exception as e:
@@ -246,8 +261,7 @@ class Controller(QObject):
                 system.paste_text(to_paste)
                 self.store.add(ctx["app"], ctx["category"], tr["text"], text,
                                cleanup.word_count(tr["text"]), seconds, used_ai)
-                log.info("dictated %.1fs in %s (ai=%s): %r -> %r", seconds, ctx["app"], used_ai,
-                         tr["marked"], text)
+                log.info("dictated %.1fs, %d words (ai=%s)", seconds, cleanup.word_count(text), used_ai)
             self.ui.emit("idle", "")
         except Exception as e:
             log.exception("dictation failed")
@@ -266,7 +280,8 @@ class Controller(QObject):
                 from pilot.app import Pilot
                 from pilot.config import Settings as PilotSettings
                 from pilot.ledger import Ledger
-                self.pilot = Pilot(PilotSettings.load(), Ledger(), get_board=self._lesson_board)
+                self.pilot = Pilot(PilotSettings.load(), Ledger(), get_board=self._lesson_board,
+                                   talk_keys=lambda: said(self.settings["pilot_hotkey"]))
                 self.pilot.task_started.connect(self.pilot_started)
                 self.hotkeys.esc_tap.connect(self.pilot.esc)
             except Exception:
@@ -274,6 +289,29 @@ class Controller(QObject):
         if self.pilot is None:
             self.on_ui("error", "")
         return self.pilot
+
+    # what the guided setup and the Settings page need to know about PC Pilot
+    @staticmethod
+    def has_key():
+        from pilot.keystore import load_key
+        return bool(load_key())
+
+    @staticmethod
+    def save_key(key):
+        from pilot.keystore import save_key
+        save_key(key)
+
+    def _pilot_settings(self):
+        from pilot.config import Settings as PilotSettings
+        return self.pilot.settings if self.pilot else PilotSettings.load()
+
+    def month_cap(self):
+        return self._pilot_settings().month_cap
+
+    def set_month_cap(self, dollars):
+        s = self._pilot_settings()
+        s.month_cap = dollars
+        s.save()
 
     def dictate_hands_free(self):
         if not self.busy:
@@ -451,6 +489,25 @@ def run():
     ctl.status.connect(hub.set_status)
     ctl.notify.connect(lambda title, msg: tray.showMessage(title, msg, icon, 15000))
     ctl.history_changed.connect(lambda: hub.refresh() if hub.isVisible() else None)
+    setup = []  # the open setup window, if there is one
+
+    def run_setup():
+        if not setup:
+            from .welcome import Setup
+            w = Setup(settings, ctl)
+            w.changed.connect(ctl.on_setting)
+            w.finished.connect(setup_closed)
+            setup.append(w)
+        setup[0].showNormal()
+        setup[0].raise_()
+        setup[0].activateWindow()
+
+    def setup_closed():
+        QTimer.singleShot(0, setup.clear)
+        hub.reload()
+        name_tray()
+        show_hub()
+    ctl.run_setup = run_setup
     # PC Pilot can't click Murmur's own windows, so get this one out of its way.
     ctl.pilot_started.connect(lambda: hub.showMinimized() if hub.isVisible() else None)
 
@@ -463,11 +520,15 @@ def run():
     def on_ipc():
         c = server.nextPendingConnection()
         if c:
-            c.readyRead.connect(show_hub)
+            c.readyRead.connect(lambda: run_setup() if setup else show_hub())
     server.newConnection.connect(on_ipc)
 
     tray = QSystemTrayIcon(icon)
-    tray.setToolTip("Murmur — hold " + " + ".join(keys_of(settings["hotkey"])) + " to dictate")
+
+    def name_tray():
+        tray.setToolTip(f"Murmur: hold {said(settings['hotkey'])} to dictate")
+    name_tray()
+    hub.settings_changed.connect(lambda key: name_tray() if key == "hotkey" else None)
     menu = QMenu()
     a_open = QAction("Open Murmur")
     a_open.triggered.connect(show_hub)
@@ -512,7 +573,7 @@ def run():
     def check_for_update():
         if newest_code() <= started:
             return
-        board_open = ctl.board is not None and ctl.board.isVisible()
+        board_open = setup or (ctl.board is not None and ctl.board.isVisible())
         if ctl.busy or ctl.pilot_busy() or ctl.recorder.active or board_open or ctl.hotkeys.state != "idle":
             return
         log.info("code changed on disk, restarting to load it")
@@ -532,7 +593,9 @@ def run():
     ctl.boot()
     QTimer.singleShot(4000, ctl.make_board)
     system.ensure_start_menu_shortcut()
-    if "--background" not in sys.argv:
+    if not settings["setup_done"]:
+        run_setup()
+    elif "--background" not in sys.argv:
         show_hub()
     app.aboutToQuit.connect(ctl.hotkeys.uninstall)
     app.aboutToQuit.connect(lambda: ctl.pilot and ctl.pilot.shutdown())

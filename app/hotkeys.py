@@ -1,17 +1,16 @@
-"""Global hotkeys.
+"""Global hotkeys. Each one can be any combination the user records in Settings.
 
-Default bindings:
+Defaults:
   hold Alt + C ............ dictate; let go to paste
   Alt + double-tap C ...... hands-free dictation; press Alt + C again to stop and paste
-  Ctrl + Alt + C .......... command mode on the selected text
+  Ctrl + Alt + C .......... command mode on the selected text (the dictation keys plus one more modifier)
   hold Alt + V ............ agent: say what to do, let go and Murmur does it
-  Alt + double-tap V ...... hands-free agent; Alt + V again to stop
   hold Alt + X ............ PC Pilot: say what to do, let go and Claude does it on screen
-  Alt + double-tap X ...... the same, hands-free
+  Alt + Shift + Z ......... paste the last dictation again
   Esc ..................... cancel
-Trigger keys (C, V, X) are swallowed while used as hotkeys, so apps never see them.
+Double-tapping works for all three talking keys. The last key (C, V, X) is swallowed, so apps never see it.
 
-A modifier-only dictation hotkey (e.g. Ctrl + Win) also works: hold to talk, double-tap or add Space for hands-free.
+Keys made only of modifiers (e.g. Ctrl + Win) also work: hold to talk, double-tap or add Space for hands-free.
 Modes sent with started/finished: "dictate", "command", "agent", "pilot".
 """
 import ctypes
@@ -30,7 +29,15 @@ TAP_S = 0.28
 DOUBLE_TAP_S = 0.45
 DEBUG = bool(os.environ.get("MURMUR_DEBUG_KEYS"))
 
-MODS = {"ctrl", "shift", "alt", "windows", "right ctrl", "right alt"}
+PLAIN = ("ctrl", "windows", "alt", "shift")
+SIDED = {"right ctrl": "ctrl", "right alt": "alt"}  # these can be a hotkey all by themselves
+MODS = {*PLAIN, *SIDED}
+KINDS = {"hotkey": "Dictation", "agent_hotkey": "Assistant", "pilot_hotkey": "PC Pilot", "paste_last_hotkey": "Paste last"}
+# Keys that are fine on their own, because nobody types with them.
+ALONE = {*(f"f{i}" for i in range(1, 25)), "insert", "pause", "scroll lock", "caps lock", "menu", "print screen"}
+TAKEN = {"ctrl+c": "Murmur uses Ctrl + C itself, to read selected text.", "ctrl+v": "Murmur uses Ctrl + V itself, to paste.",
+         "ctrl+alt+q": "Ctrl + Alt + Q always stops PC Pilot.", "ctrl+alt+p": "Ctrl + Alt + P always opens PC Pilot's typing box.",
+         "windows+l": "Windows keeps that one for locking the PC.", "ctrl+alt+delete": "Windows keeps that one for itself."}
 VK_FOR = {"ctrl": (0x11,), "shift": (0x10,), "alt": (0x12,), "windows": (0x5B, 0x5C),
           "right ctrl": (0xA3,), "right alt": (0xA5,)}
 
@@ -54,6 +61,88 @@ def parse(hotkey):
     return toks, None
 
 
+def join(mods, trigger=None):
+    """Held keys and a last key -> "ctrl+alt+c", always in the same order."""
+    order = PLAIN + tuple(SIDED)
+    return "+".join(sorted(mods, key=order.index) + ([trigger] if trigger else []))
+
+
+def pretty(tok):
+    return {"windows": "Win", "page up": "Page Up", "page down": "Page Down"}.get(tok) or \
+        (tok.upper() if len(tok) == 1 else tok.title())
+
+
+def keys_of(hotkey):
+    return [pretty(t.strip()) for t in (hotkey or "").split("+") if t.strip()]
+
+
+def said(hotkey):
+    return " + ".join(keys_of(hotkey))
+
+
+def _plain(mods):
+    return {SIDED.get(m, m) for m in mods}
+
+
+def command_modifier(settings):
+    """The extra key that turns dictation into command mode: one the dictation hotkey doesn't use."""
+    used, wish = _plain(parse(settings["hotkey"])[0]), settings["command_modifier"]
+    if wish in PLAIN and wish not in used:
+        return wish
+    return next(m for m in ("ctrl", "alt", "shift", "windows") if m not in used or m == "windows")
+
+
+def _clash(a, b):
+    """Would pressing one of these also set off the other?"""
+    (am, at), (bm, bt) = parse(a), parse(b)
+    if at and bt:
+        return at == bt and _plain(am) == _plain(bm)
+    if at or bt:
+        am, bm = (bm, am) if at else (am, bm)  # am: the one without a last key, which would go off first
+        return set(am) <= set(bm)
+    return set(am) <= set(bm) or set(bm) <= set(am)
+
+
+def problem(which, hotkey, settings):
+    """Why this can't be the hotkey for `which`, in plain words, or None if it's fine."""
+    mods, trig = parse(hotkey)
+    if not mods and not trig:
+        return None if which != "hotkey" else "Dictation needs a hotkey."
+    if join(_plain(mods), trig) in TAKEN:
+        return TAKEN[join(_plain(mods), trig)]
+    if trig == "esc":
+        return "Esc is for cancelling."
+    if trig and trig not in ALONE and not _plain(mods) - {"shift"}:
+        return f"You need {pretty(trig)} for typing. Add Ctrl, Alt or Win, or use a key like F8."
+    if not trig and which == "paste_last_hotkey":
+        return "This one needs a letter, number or F key too."
+    if not trig and len(mods) == 1 and mods[0] not in SIDED:
+        return f"{pretty(mods[0])} alone is part of too many other shortcuts. Add another key, or use Right Ctrl or Right Alt."
+    new = {k: settings[k] for k in KINDS}
+    new[which] = hotkey
+    extra = command_modifier({**new, "command_modifier": settings["command_modifier"]})
+    dm, dt = parse(new["hotkey"])
+    command = join({*dm, extra}, dt)
+    for k in KINDS:
+        if k != which and new[k] and _clash(hotkey, new[k]):
+            return f"That clashes with {KINDS[k]} ({said(new[k])})."
+    for k in KINDS:
+        if k != "hotkey" and which in (k, "hotkey") and new[k] and dt and _clash(new[k], command):
+            return f"That clashes with command mode ({said(command)}), which is dictation plus {pretty(extra)}." if k == which else \
+                f"Command mode would become {said(command)}, which {KINDS[k]} already uses."
+    return None
+
+
+def key_name(e):
+    """The key itself, whatever Shift would make it type: Shift + 1 is "1", not "!"."""
+    name = (e.name or "").lower()
+    if len(name) == 1 and not getattr(e, "is_keypad", False):
+        base = user32.MapVirtualKeyW(user32.MapVirtualKeyW(e.scan_code, 3), 2) & 0xFFFF
+        if base > 32:
+            name = chr(base).lower()
+    return "plus" if name == "+" else name
+
+
 def _mask_async():
     threading.Thread(target=system.mask_menu_key, daemon=True).start()
 
@@ -66,11 +155,14 @@ class HotkeyEngine(QObject):
     command_armed = Signal()
     paste_last = Signal()
     esc_tap = Signal()
+    recording = Signal(str)  # what is held so far, while a new hotkey is being recorded
+    recorded = Signal(str)   # the finished combination, or "" if it was cancelled
 
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
         self.pressed = set()
+        self.fresh = ""           # the key going down right now
         self.state = "idle"
         self.mode = "dictate"
         self.active = None        # binding in use
@@ -78,33 +170,26 @@ class HotkeyEngine(QObject):
         self.last_tap = (0.0, None)
         self.enabled = True
         self.swallow = None       # trigger key being swallowed until it's released
+        self._rec = None          # set while recording a new hotkey
+        self._drain = set()       # keys of a recorded hotkey that are still down, and that apps shouldn't see
         self.reload()
 
     def reload(self):
-        mods, trig = parse(self.settings["hotkey"])
-        self.bindings = [{"kind": "dictate", "mods": mods, "trigger": trig}]
-        amods, atrig = parse(self.settings["agent_hotkey"])
-        if atrig:
-            self.bindings.append({"kind": "agent", "mods": amods, "trigger": atrig})
-        pmods, ptrig = parse(self.settings["pilot_hotkey"])
-        if ptrig and any(b["trigger"] == ptrig and set(b["mods"]) == set(pmods) for b in self.bindings):
-            log.warning("PC Pilot key %s is already used, so it is off", self.settings["pilot_hotkey"])
-        elif ptrig and pmods:
-            self.bindings.append({"kind": "pilot", "mods": pmods, "trigger": ptrig})
-        self.combo = None if trig else self.bindings[0]  # modifier-only dictation key
-        cm = self.settings["command_modifier"]
-        if cm in ("auto", None, "") or cm in mods:
-            cm = "ctrl" if "alt" in mods else "alt"
-        self.cmd_mod = cm
+        self.bindings = []
+        for key, kind in (("hotkey", "dictate"), ("agent_hotkey", "agent"), ("pilot_hotkey", "pilot"), ("paste_last_hotkey", "paste")):
+            mods, trig = parse(self.settings[key])
+            if not mods and not trig:
+                continue
+            if any(_clash(self.settings[key], b["keys"]) for b in self.bindings):
+                log.warning("%s (%s) is already used, so it is off", KINDS[key], self.settings[key])
+                continue
+            self.bindings.append({"kind": kind, "mods": mods, "trigger": trig, "keys": self.settings[key]})
+        self.cmd_mod = command_modifier(self.settings)
         self.state = "idle"
-        log.info("hotkeys: %s, command modifier %s", self.bindings, self.cmd_mod)
+        log.info("hotkeys: %s, command modifier %s", {b["kind"]: b["keys"] for b in self.bindings}, self.cmd_mod)
 
     def install(self):
         keyboard.hook(self._on_event, suppress=True)
-        try:
-            keyboard.add_hotkey(self.settings["paste_last_hotkey"], lambda: self.paste_last.emit())
-        except Exception:
-            log.exception("paste-last hotkey")
 
     def uninstall(self):
         try:
@@ -114,6 +199,14 @@ class HotkeyEngine(QObject):
 
     def reset(self):
         self.state = "idle"
+
+    def record(self, on=True):
+        """Listen for a new hotkey. Nothing pressed meanwhile reaches other apps. Ends with the `recorded` signal."""
+        if on:
+            self.reset()
+            self._rec = {"held": {}, "most": {}, "down": set()}
+        elif self._rec is not None:
+            self._drain, self._rec = self._rec["down"], None
 
     def start_hands_free(self):
         """The Start button: the same as double-tapping the dictation key."""
@@ -126,7 +219,15 @@ class HotkeyEngine(QObject):
         return True if not vks else any(user32.GetAsyncKeyState(v) & 0x8000 for v in vks)
 
     def _held(self, tok):
-        return any(tok_match(tok, n) for n in self.pressed) and self._really_down(tok)
+        # Windows counts the key being pressed right now as down only after this hook returns.
+        return any(tok_match(tok, n) for n in self.pressed) and (tok_match(tok, self.fresh) or self._really_down(tok))
+
+    def _fits(self, b):
+        """All of its modifiers are down, and no others. Dictation may have one more, for command mode."""
+        if not all(self._held(m) for m in b["mods"]):
+            return False
+        spare = set(PLAIN) - _plain(b["mods"]) - ({self.cmd_mod} if b["kind"] == "dictate" else set())
+        return not any(self._held(m) for m in spare)
 
     def _end_ptt(self, now):
         dur = now - self.t_start
@@ -151,22 +252,58 @@ class HotkeyEngine(QObject):
     # ------------------------------------------------------------- hook (runs on the hook thread: keep it fast)
     def _on_event(self, e):
         try:
-            name = (e.name or "").lower()
+            name = key_name(e)
             if DEBUG:
                 log.info("key %s %s (sc=%s) state=%s", e.event_type, name, e.scan_code, self.state)
             if not name or name == "unknown":
                 return True
             down = e.event_type == "down"
             now = time.time()
+            if name in self._drain:
+                if not down:
+                    self._drain.discard(name)
+                return False
+            if self._rec is not None:
+                return self._record(name, down)
+            is_new = name not in self.pressed
+            self.fresh = name if down else ""
             r = self._trigger_style(name, down, now)
             if r is not None:
                 return r
-            if self.combo is not None:
-                self._combo_style(name, down, now)
+            for b in self.bindings:
+                if not b["trigger"]:
+                    self._combo_style(b, name, down, is_new, now)
             return True
         except Exception:
             log.exception("hotkey hook")
             return True
+
+    def _record(self, name, down):
+        r = self._rec
+        mod = next((m for m in PLAIN if tok_match(m, name)), None)
+        if down:
+            if name in r["down"]:  # auto-repeat
+                return False
+            r["down"].add(name)
+            if mod:
+                r["held"][name] = mod
+                r["most"] = dict(r["held"])
+                self.recording.emit(join(set(r["held"].values())))
+            else:
+                self._recorded("" if name == "esc" and not r["held"] else join(set(r["held"].values()), name))
+            return False
+        if name not in r["down"]:
+            return True  # it was already down before we started
+        r["down"].discard(name)
+        if mod:  # let go without a last key, so the hotkey is the modifiers themselves
+            most = r["most"]
+            right = {"alt gr": "right alt"}.get(name, name)
+            self._recorded(right if len(most) == 1 and right in SIDED else join(set(most.values())))
+        return False
+
+    def _recorded(self, hotkey):
+        self.record(False)
+        self.recorded.emit(hotkey)
 
     def _trigger_style(self, name, down, now):
         """Returns True/False when it handled the key, None to let other logic see it."""
@@ -176,14 +313,17 @@ class HotkeyEngine(QObject):
             self.pressed.add(name)
             if self.swallow == name:          # key auto-repeat while held
                 return False
-            b = next((b for b in self.bindings if b["trigger"] == name and b["mods"]
-                      and all(self._held(m) for m in b["mods"])), None)
+            b = next((b for b in self.bindings if b["trigger"] == name and self._fits(b)), None)
             if b and self.enabled:
                 self.swallow = name
+                if b["kind"] == "paste":
+                    if self.state == "idle":
+                        self.paste_last.emit()
+                    return False
                 _mask_async()  # stops Alt from opening the app's menu bar
                 if self.state == "idle":
                     t, kind = self.last_tap
-                    double = now - t < DOUBLE_TAP_S and kind == b["kind"] and not self._held(self.cmd_mod)
+                    double = now - t < DOUBLE_TAP_S and kind == b["kind"] and not (kind == "dictate" and self._held(self.cmd_mod))
                     self.last_tap = (0.0, None)
                     self._start(b, now, locked=double)
                 elif self.state == "locked" and self.active and self.active["kind"] == b["kind"]:
@@ -212,28 +352,26 @@ class HotkeyEngine(QObject):
             return True
         return None
 
-    def _combo_style(self, name, down, now):
-        mods = self.combo["mods"]
+    def _combo_style(self, combo, name, down, is_new, now):
+        mods = combo["mods"]
         is_mod = any(tok_match(m, name) for m in mods)
-        if self.active is not None and self.active is not self.combo and self.state != "idle":
+        if self.active is not combo and self.state != "idle":
             return
         if down:
-            is_new = name not in self.pressed
-            self.pressed.add(name)
             if not self.enabled:
                 return
-            combo_down = all(self._held(t) for t in mods)
+            combo_down = self._fits(combo)
             if self.state == "idle":
                 if is_new and is_mod and combo_down:
                     _mask_async()
-                    self._start(self.combo, now)
+                    self._start(combo, now)
             elif self.state == "ptt":
                 if not is_new or is_mod:
                     return
                 if name == "space":
                     self.state = "locked"
                     self.locked.emit()
-                elif tok_match(self.cmd_mod, name):
+                elif combo["kind"] == "dictate" and tok_match(self.cmd_mod, name):
                     if self.mode != "command":
                         self.mode = "command"
                         _mask_async()
@@ -252,14 +390,11 @@ class HotkeyEngine(QObject):
                     self.state = "idle"
                     _mask_async()
                     self.finished.emit(self.mode)
-        else:
-            self.pressed.discard(name)
-            if self.state == "ptt" and is_mod:
-                dur = now - self.t_start
-                t, _ = self.last_tap
-                if dur < TAP_S and self.mode != "command" and now - t < DOUBLE_TAP_S + TAP_S:
-                    self.state = "locked"
-                    self.last_tap = (0.0, None)
-                    self.locked.emit()
-                else:
-                    self._end_ptt(now)
+        elif self.state == "ptt" and is_mod:
+            t, kind = self.last_tap
+            if now - self.t_start < TAP_S and self.mode != "command" and kind == combo["kind"] and now - t < DOUBLE_TAP_S + TAP_S:
+                self.state = "locked"
+                self.last_tap = (0.0, None)
+                self.locked.emit()
+            else:
+                self._end_ptt(now)
