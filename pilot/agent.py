@@ -260,7 +260,8 @@ class Runner:
     # --- one request to Claude --------------------------------------------------------------------------------
     def _send(self, client, m: Model, on_call: Callable[[Any], None] | None = None, **kw):
         self._check_stop()
-        self._check_budget()
+        if m.price_in:  # models on this PC cost nothing, so they go on working at the limit
+            self._check_budget()
         betas = []
         if m.updates:
             betas.append("thinking-display-updates-2026-08-18")

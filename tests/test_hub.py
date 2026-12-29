@@ -45,7 +45,7 @@ def hub(monkeypatch):
                                 hotkeys=HotkeyEngine(settings), has_key=lambda service="": service in keys, can_pilot=lambda: "" in keys, keys=keys, pilot=pilot,
                                 pilot_settings=lambda: pilot, save_key=lambda k, s="": keys.add(s), delete_key=lambda s="": keys.discard(s), spending=lambda: None, jobs=lambda: [],
                                 **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice",
-                                                                            "dictate_hands_free", "run_setup", "forget_jobs")})
+                                                                            "dictate_hands_free", "run_setup", "forget_jobs", "limits_changed")})
     rows = [(i, 1.79e9 - i * 5000, a, t, "um " + t, "dictation") for i, (a, t) in
             enumerate([("Claude", "first <b>thing</b>"), ("Spotify", "second"), ("Some Page - Google", "third")])]
     h = H.Hub(settings, Store(rows), ctl)
@@ -254,7 +254,7 @@ def test_each_job_and_what_it_cost(hub):
     hub.ctl.spending = lambda: {"total": 1.53, "month": 1.53, "today": 0.03, "models": {}, "first": "2026-12-27", "cap": 100.0}
     hub.refresh()
     assert "2.6¢" in texts(hub.stack.widget(0))  # the last job, on the home page
-    next(b for b in hub.stack.widget(0).findChildren(H.QPushButton) if b.text() == "See each job").click()
+    next(b for b in hub.stack.widget(0).findChildren(H.QPushButton) if b.text() == "Jobs and limits").click()
     t = texts(hub.stack.currentWidget())
     assert {"TODAY", "YESTERDAY", "play a <b>chess</b> game", "Haiku, 28 steps", "Job with no name saved", "Haiku + Sonnet, 1 step",
             "$1.50"} <= set(t)
@@ -299,3 +299,20 @@ def test_command_mode_has_its_own_row(hub):
     assert hub.settings["command_hotkey"] == "" and "Command mode" not in [n for n, *_ in H.shortcuts(hub.settings)]
     c.reset.click()
     assert hub.settings["command_hotkey"] == "auto" and "D" in texts(c)
+
+
+def test_limits_can_be_changed_and_show_at_once(hub):
+    pilot = hub.ctl.pilot_settings()
+    hub.ctl.spending = lambda: {"total": 0.52, "month": 0.52, "today": 0.03, "models": {}, "first": "2026-12-27", "cap": pilot.month_cap}
+    hub.refresh()
+    assert "$0.52 of $10" in texts(hub.stack.widget(0))  # what someone new starts with
+    hub.open_page(H.SPENDING)
+    month, job = hub.limits
+    assert (month.value(), job.value()) == (10, 1)
+    month.setValue(25)
+    assert pilot.month_cap == 25 and "$0.52 of $25" in texts(hub.stack.widget(0)) and {"saved models", "limits_changed"} <= set(hub.ctl.did)
+    hub.limits[1].setValue(0.5)
+    assert pilot.task_cap == 0.5
+    pilot.month_cap = 40  # changed in PC Pilot's own window
+    hub.show_spending()
+    assert hub.limits[0].value() == 40 and "$0.52 of $40" in texts(hub.stack.widget(0))

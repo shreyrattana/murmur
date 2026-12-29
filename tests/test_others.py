@@ -181,3 +181,10 @@ def test_lists(monkeypatch):
     prices = others.price_list()
     assert others.available("openai", Settings(), prices) == {"openai:a": {"label": "A", "price_in": 1.0, "price_out": 5.0, "price_cache_read": 1.0}}
     assert others.available("google", Settings(), prices) == {} == others.available("custom", Settings(), prices)
+
+
+def test_free_models_go_on_at_the_limit(world, tmp_path):
+    run, sent = world
+    Ledger(tmp_path / "s.jsonl").add("claude-opus-5-6", 50.0)
+    assert "limit is used up" in run("openrouter", [chat("Done.")]).text and sent == []
+    assert run("ollama", [local("Done.")]).text == "Done."

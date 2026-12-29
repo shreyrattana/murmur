@@ -134,6 +134,7 @@ class _NoKey(Exception):
 
 class Pilot(QObject):
     task_started = Signal()
+    settings_saved = Signal()
 
     def __init__(self, settings: Settings, ledger: Ledger, make_runner=None, get_board=lambda: None, talk_keys=lambda: ""):
         super().__init__()
@@ -475,8 +476,8 @@ class Panel(QWidget):
         self.key_state = QLabel(objectName="dim")
         self.key = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Paste a new key to save or replace it")
-        self.month = QDoubleSpinBox(prefix="$", decimals=0, minimum=1, maximum=1000)
-        self.task = QDoubleSpinBox(prefix="$", decimals=2, minimum=0.05, maximum=50, singleStep=0.25)
+        self.month = QDoubleSpinBox(prefix="$", decimals=0, minimum=1, maximum=10000)
+        self.task = QDoubleSpinBox(prefix="$", decimals=2, minimum=0.05, maximum=100, singleStep=0.25)
         for box in (self.month, self.task):
             box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.every = QCheckBox("Ask me before every action")
@@ -548,6 +549,7 @@ class Panel(QWidget):
         s.ask_every_action = self.pilot.gate.ask_every_action = self.every.isChecked()
         s.use_free_model = self.free.isChecked()
         s.save()
+        self.pilot.settings_saved.emit()
         self.refresh()
         self.pages.setCurrentIndex(0)
 

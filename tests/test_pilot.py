@@ -292,3 +292,13 @@ def test_going_on_with_the_real_screen(make):
     assert not moved
     spin(lambda: p.worker is None)
     assert moved == [1] and not p.background
+
+
+def test_saving_settings_tells_the_home_page(make):
+    told = []
+    p = make(lambda t, c: Result("done", "ok"))
+    p.settings_saved.connect(lambda: told.append(p.settings.month_cap))
+    p.panel.open(settings=True)
+    p.panel.month.setValue(30)
+    p.panel._save_settings()
+    assert told == [30] and "of $30" in p.panel.spend.text()

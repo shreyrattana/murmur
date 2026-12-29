@@ -37,7 +37,7 @@ These steps are for Claude, the default. For OpenAI, Google or OpenRouter, skip 
 
 - **Where keys go:** Windows Credential Manager on your PC. Each one is only ever sent to its own company. Don't also save it as `ANTHROPIC_API_KEY`: other tools read that, and could spend your credit.
 - **What it costs with the default models:** opening an app or playing a song is well under a cent. A drawn explanation is about 3 cents, and a job with many steps is 10 cents or more.
-- **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both. Murmur's home page shows what it has spent, in total and for each job. It only counts its own spending, so the Console has the final number.
+- **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both on Murmur's home page, under **Jobs and limits**, which also shows what each job cost. It only counts its own spending, so the Console has the final number.
 
 
 ## Choose your models

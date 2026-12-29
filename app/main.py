@@ -284,6 +284,7 @@ class Controller(QObject):
                 self.pilot = Pilot(PilotSettings.load(), Ledger(), get_board=self._lesson_board,
                                    talk_keys=lambda: said(self.settings["pilot_hotkey"]))
                 self.pilot.task_started.connect(self.pilot_started)
+                self.pilot.settings_saved.connect(self.spent)  # the limit shown on the home page may be a new one
                 self.pilot.bridge.logged.connect(lambda kind, _: self.spent.emit() if kind == "cost" else None)
                 self.hotkeys.esc_tap.connect(self.pilot.esc)
             except Exception:
@@ -336,6 +337,11 @@ class Controller(QObject):
     def forget_jobs():
         from pilot.ledger import Ledger
         Ledger().forget_tasks()
+
+    def limits_changed(self):
+        """Keep PC Pilot's own window in step."""
+        if self.pilot:
+            self.pilot.panel.refresh()
 
     def set_month_cap(self, dollars):
         s = self.pilot_settings()

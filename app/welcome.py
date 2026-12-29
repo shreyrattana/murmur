@@ -501,7 +501,7 @@ class Setup(QWidget):
         v.addWidget(c)
         row = QHBoxLayout()
         row.addWidget(label("Stop for the month at"))
-        self.cap = QDoubleSpinBox(prefix="$", decimals=0, minimum=1, maximum=1000)
+        self.cap = QDoubleSpinBox(prefix="$", decimals=0, minimum=1, maximum=10000)
         self.cap.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.cap.setValue(self.ctl.month_cap())
         self.cap.setFixedWidth(90)

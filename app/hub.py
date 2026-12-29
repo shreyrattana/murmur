@@ -5,7 +5,7 @@ import getpass
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -464,7 +464,7 @@ class Hub(QMainWindow):
         self.spent_note = label("", "app", wrap=True)
         spent.addWidget(self.spent_note)
         spent.addSpacing(6)
-        each = QPushButton("See each job")
+        each = QPushButton("Jobs and limits")
         each.setCursor(Qt.PointingHandCursor)
         each.clicked.connect(lambda: self.open_page(SPENDING))
         spent.addWidget(each)
@@ -502,8 +502,45 @@ class Hub(QMainWindow):
         by_model = sorted(s["models"].items(), key=lambda x: -x[1])
         self.money.setToolTip("\n".join(f"{model_name(m)}: {cents(usd) if usd == 0 else dollars(usd)}" for m, usd in by_model))
 
-        if self.stack.currentIndex() == SPENDING:
+        if self.stack.currentIndex() == SPENDING and not any(b.hasFocus() for b in self.limits):  # not while a limit is being typed
             self._remake(SPENDING)
+
+    limits = ()
+
+    def _limits(self):
+        """The two spending limits, saved as soon as they're changed."""
+        c = card()
+        g = QGridLayout(c)
+        g.setContentsMargins(22, 14, 22, 16)
+        g.setHorizontalSpacing(20)
+        g.setVerticalSpacing(2)
+        g.setColumnStretch(0, 1)
+        s, boxes = self.ctl.pilot_settings(), []
+        for i, (key, title, about, low, high, places) in enumerate((
+                ("month_cap", "Stop for the month at", "PC Pilot won't start anything that costs money after this, until the 1st or until you raise it.", 1, 10000, 0),
+                ("task_cap", "Check with me when one job passes", "It pauses and asks if it should go on.", 0.05, 100, 2))):
+            g.addWidget(label(title), i * 3, 0)
+            g.addWidget(label(about, "rowmeta", wrap=True), i * 3 + 1, 0)
+            box = QDoubleSpinBox(prefix="$", decimals=places, minimum=low, maximum=high)
+            box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+            box.setValue(getattr(s, key))
+            box.setFixedWidth(110)
+            box.setAccessibleName(title)
+            box.wheelEvent = lambda e: e.ignore()
+            box.valueChanged.connect(lambda v, k=key: self._set_limit(k, v))
+            box.editingFinished.connect(box.clearFocus)
+            g.addWidget(box, i * 3, 1, 2, 1, Qt.AlignVCenter)
+            g.setRowMinimumHeight(i * 3 + 2, 9)
+            boxes.append(box)
+        self.limits = tuple(boxes)
+        return c
+
+    def _set_limit(self, key, value):
+        s = self.ctl.pilot_settings()
+        setattr(s, key, value)
+        s.save()
+        self.show_spending()
+        self.ctl.limits_changed()
 
     def _spending(self):
         """Every PC Pilot job and what it cost, newest first."""
@@ -514,7 +551,8 @@ class Hub(QMainWindow):
             back.setCursor(Qt.PointingHandCursor)
             back.clicked.connect(lambda: self.open_page(0))
             lay.addWidget(back, 0, Qt.AlignLeft)
-            heading(lay, "PC Pilot spending", "What each PC Pilot job cost. Every step it takes is a request to a model, so long jobs cost more.")
+            heading(lay, "PC Pilot spending", "Your limits, and what each PC Pilot job cost. Every step it takes is a request to a model, so long jobs cost more.")
+            lay.addWidget(self._limits())
             jobs = self.ctl.jobs()
             if not jobs:
                 lay.addWidget(label("Nothing yet. Jobs show up here once PC Pilot has done one.", "sub"))
