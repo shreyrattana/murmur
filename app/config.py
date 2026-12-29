@@ -48,6 +48,7 @@ DEFAULTS = {
     "setup_done": False,
     "hotkey": "alt+c",
     "command_modifier": "auto",
+    "command_hotkey": "auto",
     "agent_hotkey": "alt+v",
     "pilot_hotkey": "alt+x",
     "voice": "af_heart",

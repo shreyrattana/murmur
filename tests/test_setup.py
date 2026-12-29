@@ -90,7 +90,7 @@ def test_without_ollama_or_a_key(make):
     w.skip.click()
     assert w.settings["ai_cleanup"] is False and not w.next.isEnabled()  # now the Claude page
     w.skip.click()
-    assert "Your hotkeys" in words(w) and len(w.fields) == 4
+    assert "Your hotkeys" in words(w) and len(w.fields) == 5
     w.next.click()
     w.ctl.status.emit("Downloading the speech model, 40%\nCleanup: AI cleanup is off")
     assert "40%" in w.waiting.text()

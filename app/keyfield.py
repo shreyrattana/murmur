@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from .config import DEFAULTS
-from .hotkeys import KINDS, keys_of, problem, said
+from .hotkeys import AUTO, KINDS, keys_of, problem, said, shown
 from .look import Caps, label
 
 GIVE_UP_MS = 10_000
@@ -80,7 +80,10 @@ class KeyField(QWidget):
 
     def use(self, keys):
         self.stop()
-        why = problem(self.which, keys, self.settings)
+        if self.which == "command_hotkey" and keys in (AUTO, shown(self.which, {**self.settings_now(), self.which: AUTO})):
+            keys, why = AUTO, None  # back to following the dictation keys
+        else:
+            why = problem(self.which, keys, self.settings)
         tried = f"{said(keys)} won't work. " if keys else ""
         self._say(tried + why if why else "")
         if not why and keys != self.settings[self.which]:
@@ -88,11 +91,14 @@ class KeyField(QWidget):
             self.changed.emit(self.which)
         self.show_keys()
 
+    def settings_now(self):
+        return {k: self.settings[k] for k in ("command_modifier", *KINDS)}
+
     # --- drawing ---
     def show_keys(self):
-        keys = self.settings[self.which]
+        keys = shown(self.which, self.settings)
         self._fill("" if keys else "Off", keys_of(keys))
-        self.reset.setVisible(keys != DEFAULTS[self.which])
+        self.reset.setVisible(self.settings[self.which] != DEFAULTS[self.which])
         self.off.setVisible(bool(keys) and self.which != "hotkey")
         self.button.setAccessibleName(f"{KINDS[self.which]} hotkey: {said(keys) or 'off'}. Click to change it.")
 

@@ -870,6 +870,8 @@ class Hub(QMainWindow):
     def _keys_changed(self):
         self._update_keys()
         self._remake(1)
+        for f in self.key_fields:  # command mode follows the dictation keys
+            f.show_keys()
 
     def _settings(self):
         def group(lay, title, rows):
@@ -902,13 +904,16 @@ class Hub(QMainWindow):
             def keys(which, note):
                 f = KeyField(which, self.settings, self.ctl.hotkeys, self._save)
                 f.changed.connect(lambda _: self._keys_changed())
+                self.key_fields.append(f)
                 return KINDS[which], f, note
+            self.key_fields = []
             setup = QPushButton("Run the guided setup")
             setup.clicked.connect(lambda: self.ctl.run_setup())
             panel = QPushButton("Open activity and settings")
             panel.clicked.connect(self.ctl.show_pilot_panel)
             group(lay, "Keys", [
                 keys("hotkey", "Click it and press any combination. Hold to talk, double-tap for hands-free."),
+                keys("command_hotkey", "Select text, hold it, and say what to change. With nothing selected, it writes something new."),
                 keys("agent_hotkey", "Hold to tell Murmur what to do."),
                 keys("pilot_hotkey", "Hold to give PC Pilot a job."),
                 keys("paste_last_hotkey", None),

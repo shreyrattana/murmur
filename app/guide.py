@@ -2,7 +2,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
-from .hotkeys import MODS, command_modifier, join, keys_of, parse
+from .hotkeys import MODS, keys_of, shown
 from .look import Caps, card, label
 
 OLLAMA, CLAUDE = "Ollama", "an API key"
@@ -16,14 +16,12 @@ def twice(hotkey):
 def topics(settings):
     """[(title, keys, what it does, things to say, what it needs)]. A topic whose hotkey is off is left out."""
     talk, agent, pilot = settings["hotkey"], settings["agent_hotkey"], settings["pilot_hotkey"]
-    mods, last = parse(talk)
-    command = join({*mods, command_modifier(settings)}, last)
     rows = [
         ("Dictate", keys_of(talk), "Hold the keys, talk, and let go. Your words appear where the cursor is, in any app, without the "
          "ums and false starts.", ["let’s meet at 4, sorry, 5"], None),
         ("Dictate hands-free", twice(talk), "Double-tap instead of holding, and talk as long as you like. Press the keys once more to "
          "finish.", [], None),
-        ("Change text by voice", keys_of(command), "Select some text, hold the keys and say what to change. With nothing selected, it "
+        ("Change text by voice", keys_of(shown("command_hotkey", settings)), "Select some text, hold the keys and say what to change. With nothing selected, it "
          "writes something new.", ["make this shorter", "write a thank-you note to my coach"], OLLAMA),
         ("Assistant", keys_of(agent), "Small jobs, done for free on this PC: open apps, search, play music, draft emails.",
          ["open Discord", "volume to 30", "set a timer for 10 minutes"], OLLAMA),

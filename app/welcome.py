@@ -17,8 +17,9 @@ KEYS_PAGE = "https://platform.claude.com/keys/api-keys"
 SPEECH = [("large-v3-turbo", "Best", "1.6 GB. The most accurate. Made for PCs with an NVIDIA graphics card."),
           ("small.en", "Light", "0.5 GB. English only. Quick on any PC.")]
 KEY_NOTES = {"hotkey": "Hold to talk and let go to paste. Double-tap for hands-free.",
+             "command_hotkey": "Select text, hold it and say what to change.",
              "agent_hotkey": "Hold and ask for a small job. Runs on this PC.",
-             "pilot_hotkey": "Hold and ask for a bigger job, or an explanation. Uses Claude.",
+             "pilot_hotkey": "Hold and ask for a bigger job, or an explanation.",
              "paste_last_hotkey": "Pastes your last dictation again."}
 
 
@@ -546,6 +547,7 @@ class Setup(QWidget):
             h.addWidget(label(KINDS[which], "section"), 0, 0)
             h.addWidget(label(KEY_NOTES[which], "rowmeta", wrap=True), 1, 0)
             f = self.fields[which] = KeyField(which, self.settings, self.ctl.hotkeys, self._save)
+            f.changed.connect(lambda _: [x.show_keys() for x in self.fields.values()])
             h.addWidget(f, 0, 1, 2, 1)
             h.setColumnStretch(0, 1)
             h.setColumnMinimumWidth(1, 380)

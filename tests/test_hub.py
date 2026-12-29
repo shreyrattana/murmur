@@ -282,3 +282,20 @@ def test_free_jobs_are_listed_as_free(hub):
     assert "Free" in texts(hub.stack.widget(0)) and hub.money.toolTip() == "Haiku: under $0.01\nFree model: Free"
     hub.open_page(H.SPENDING)
     assert {"Free", "Free model, 3 steps", "Free model + Haiku, 9 steps", "0.4¢"} <= set(texts(hub.stack.currentWidget()))
+
+
+def test_command_mode_has_its_own_row(hub):
+    hub.open_page(5)
+    f = {x.which: x for x in hub.key_fields}
+    c = f["command_hotkey"]
+    assert {"Ctrl", "Alt", "C"} <= set(texts(c)) and not c.reset.isVisibleTo(c)
+    f["hotkey"].use("alt+d")
+    assert "D" in texts(c) and hub.settings["command_hotkey"] == "auto"  # it follows the dictation keys
+    c.use("f9")
+    assert hub.settings["command_hotkey"] == "f9" and "F9" in texts(hub.stack.widget(0)) and c.reset.isVisibleTo(c)
+    c.use("ctrl+alt+d")
+    assert hub.settings["command_hotkey"] == "auto"  # the same as following them
+    c.off.click()
+    assert hub.settings["command_hotkey"] == "" and "Command mode" not in [n for n, *_ in H.shortcuts(hub.settings)]
+    c.reset.click()
+    assert hub.settings["command_hotkey"] == "auto" and "D" in texts(c)

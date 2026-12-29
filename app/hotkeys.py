@@ -3,7 +3,7 @@
 Defaults:
   hold Alt + C ............ dictate; let go to paste
   Alt + double-tap C ...... hands-free dictation; press Alt + C again to stop and paste
-  Ctrl + Alt + C .......... command mode on the selected text (the dictation keys plus one more modifier)
+  Ctrl + Alt + C .......... command mode on the selected text (unless it's changed, the dictation keys plus one more)
   hold Alt + V ............ agent: say what to do, let go and Murmur does it
   hold Alt + X ............ PC Pilot: say what to do, let go and Claude does it on screen
   Alt + Shift + Z ......... paste the last dictation again
@@ -32,7 +32,8 @@ DEBUG = bool(os.environ.get("MURMUR_DEBUG_KEYS"))
 PLAIN = ("ctrl", "windows", "alt", "shift")
 SIDED = {"right ctrl": "ctrl", "right alt": "alt"}  # these can be a hotkey all by themselves
 MODS = {*PLAIN, *SIDED}
-KINDS = {"hotkey": "Dictation", "agent_hotkey": "Assistant", "pilot_hotkey": "PC Pilot", "paste_last_hotkey": "Paste last"}
+KINDS = {"hotkey": "Dictation", "command_hotkey": "Command mode", "agent_hotkey": "Assistant", "pilot_hotkey": "PC Pilot", "paste_last_hotkey": "Paste last"}
+AUTO = "auto"  # for command mode: whatever dictation uses, plus one more key
 # Keys that are fine on their own, because nobody types with them.
 ALONE = {*(f"f{i}" for i in range(1, 25)), "insert", "pause", "scroll lock", "caps lock", "menu", "print screen"}
 TAKEN = {"ctrl+c": "Murmur uses Ctrl + C itself, to read selected text.", "ctrl+v": "Murmur uses Ctrl + V itself, to paste.",
@@ -92,6 +93,20 @@ def command_modifier(settings):
     return next(m for m in ("ctrl", "alt", "shift", "windows") if m not in used or m == "windows")
 
 
+def shown(which, settings):
+    """The keys a setting really stands for."""
+    keys = settings[which]
+    if which == "command_hotkey" and keys == AUTO:
+        mods, trig = parse(settings["hotkey"])
+        return join({*_generic(mods), command_modifier(settings)}, trig)
+    return keys or ""
+
+
+def _generic(mods):
+    """Right Ctrl on its own is a hotkey, but with another key it doesn't matter which side."""
+    return [SIDED.get(m, m) for m in mods]
+
+
 def _clash(a, b):
     """Would pressing one of these also set off the other?"""
     (am, at), (bm, bt) = parse(a), parse(b)
@@ -118,18 +133,16 @@ def problem(which, hotkey, settings):
         return "This one needs a letter, number or F key too."
     if not trig and len(mods) == 1 and mods[0] not in SIDED:
         return f"{pretty(mods[0])} alone is part of too many other shortcuts. Add another key, or use Right Ctrl or Right Alt."
-    new = {k: settings[k] for k in KINDS}
-    new[which] = hotkey
-    extra = command_modifier({**new, "command_modifier": settings["command_modifier"]})
-    dm, dt = parse(new["hotkey"])
-    command = join({*dm, extra}, dt)
+    new = {**{k: settings[k] for k in ("command_modifier", *KINDS)}, which: hotkey}
+    own = new["command_hotkey"] == AUTO  # command mode is dictation plus one more key, so those two belong together
+    keys = {k: shown(k, new) for k in KINDS}
     for k in KINDS:
-        if k != which and new[k] and _clash(hotkey, new[k]):
-            return f"That clashes with {KINDS[k]} ({said(new[k])})."
-    for k in KINDS:
-        if k != "hotkey" and which in (k, "hotkey") and new[k] and dt and _clash(new[k], command):
-            return f"That clashes with command mode ({said(command)}), which is dictation plus {pretty(extra)}." if k == which else \
-                f"Command mode would become {said(command)}, which {KINDS[k]} already uses."
+        if k != which and keys[k] and _clash(hotkey, keys[k]) and not (own and {k, which} == {"hotkey", "command_hotkey"}):
+            return f"That clashes with {KINDS[k]} ({said(keys[k])})."
+    if which == "hotkey" and own:
+        for k in KINDS:
+            if k not in ("hotkey", "command_hotkey") and keys[k] and _clash(keys["command_hotkey"], keys[k]):
+                return f"Command mode would become {said(keys['command_hotkey'])}, which {KINDS[k]} already uses."
     return None
 
 
@@ -176,7 +189,11 @@ class HotkeyEngine(QObject):
 
     def reload(self):
         self.bindings = []
-        for key, kind in (("hotkey", "dictate"), ("agent_hotkey", "agent"), ("pilot_hotkey", "pilot"), ("paste_last_hotkey", "paste")):
+        own = self.settings["command_hotkey"]  # if it's automatic, it is part of dictation instead of a hotkey of its own
+        for key, kind in (("hotkey", "dictate"), ("command_hotkey", "command"), ("agent_hotkey", "agent"), ("pilot_hotkey", "pilot"),
+                          ("paste_last_hotkey", "paste")):
+            if key == "command_hotkey" and own == AUTO:
+                continue
             mods, trig = parse(self.settings[key])
             if not mods and not trig:
                 continue
@@ -184,7 +201,7 @@ class HotkeyEngine(QObject):
                 log.warning("%s (%s) is already used, so it is off", KINDS[key], self.settings[key])
                 continue
             self.bindings.append({"kind": kind, "mods": mods, "trigger": trig, "keys": self.settings[key]})
-        self.cmd_mod = command_modifier(self.settings)
+        self.cmd_mod = command_modifier(self.settings) if own == AUTO else None
         self.state = "idle"
         log.info("hotkeys: %s, command modifier %s", {b["kind"]: b["keys"] for b in self.bindings}, self.cmd_mod)
 
@@ -219,6 +236,8 @@ class HotkeyEngine(QObject):
         return True if not vks else any(user32.GetAsyncKeyState(v) & 0x8000 for v in vks)
 
     def _held(self, tok):
+        if tok is None:
+            return False
         # Windows counts the key being pressed right now as down only after this hook returns.
         return any(tok_match(tok, n) for n in self.pressed) and (tok_match(tok, self.fresh) or self._really_down(tok))
 

@@ -138,9 +138,10 @@ def test_stopping_a_recording(keys):
     ("hotkey", "", "needs a hotkey"), ("hotkey", "c", "need C for typing"), ("hotkey", "shift+c", "for typing"),
     ("hotkey", "space", "for typing"), ("hotkey", "ctrl", "alone"), ("hotkey", "shift", "alone"), ("hotkey", "esc", "cancelling"),
     ("hotkey", "ctrl+c", "Murmur uses"), ("agent_hotkey", "ctrl+v", "Murmur uses"), ("hotkey", "windows+l", "locking"),
-    ("agent_hotkey", "alt+x", "PC Pilot"), ("pilot_hotkey", "alt+c", "Dictation"), ("pilot_hotkey", "ctrl+alt+c", "command mode"),
+    ("agent_hotkey", "alt+x", "PC Pilot"), ("pilot_hotkey", "alt+c", "Dictation"), ("pilot_hotkey", "ctrl+alt+c", "Command mode"),
     ("hotkey", "alt+windows", None), ("pilot_hotkey", "ctrl+alt+p", "typing box"), ("paste_last_hotkey", "ctrl+windows", "letter"),
     ("agent_hotkey", "", None), ("paste_last_hotkey", "", None), ("hotkey", "ctrl+shift+c", None), ("hotkey", "caps lock", None),
+    ("command_hotkey", "f9", None), ("command_hotkey", "", None), ("command_hotkey", "alt+c", "Dictation"), ("command_hotkey", "alt+x", "PC Pilot"),
 ])
 def test_refusing_what_cannot_work(which, hotkey, part):
     why = K.problem(which, hotkey, DEFAULTS)
@@ -163,3 +164,30 @@ def test_shift_does_not_change_the_key_name():
     ev = lambda **k: types.SimpleNamespace(**k)
     assert K.key_name(ev(name="!", scan_code=2)) == "1" and K.key_name(ev(name="C", scan_code=46)) == "c"
     assert K.key_name(ev(name="+", scan_code=78, is_keypad=True)) == "plus" and K.key_name(ev(name="Page Up", scan_code=73)) == "page up"
+
+
+def test_command_mode_with_its_own_keys(keys):
+    k = keys(command_hotkey="f9")
+    k("+f9")
+    k.now += 1
+    k("-f9")
+    assert k.take() == ["started command", "finished command"]
+    k("+ctrl +alt +c")
+    assert k.take() == []  # the old way is free for other apps now
+    k("-c -alt -ctrl")
+    k("+alt +c +ctrl")
+    assert k.take() == ["started dictate"]
+
+
+def test_command_mode_switched_off(keys):
+    k = keys(command_hotkey="")
+    k("+ctrl +alt +c")
+    assert k.take() == [] and [b["kind"] for b in k.e.bindings] == ["dictate", "agent", "pilot", "paste"]
+
+
+def test_what_command_mode_is_shown_as():
+    for hotkey, want in {"alt+c": "ctrl+alt+c", "f8": "ctrl+f8", "ctrl+windows": "ctrl+windows+alt", "right ctrl": "ctrl+alt"}.items():
+        assert K.shown("command_hotkey", {**DEFAULTS, "hotkey": hotkey}) == want
+    assert K.shown("command_hotkey", {**DEFAULTS, "command_hotkey": "f9"}) == "f9"
+    # with its own keys, it has to stay clear of dictation made only of modifiers, which would go off first
+    assert "Dictation" in K.problem("command_hotkey", "ctrl+windows+alt+k", {**DEFAULTS, "hotkey": "ctrl+windows"})
