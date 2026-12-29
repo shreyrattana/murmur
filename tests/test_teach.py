@@ -19,7 +19,7 @@ from test_agent import FakeDesktop, FakeGate, FakeUi
     "where do I change the font", "I don't get this question", "how does a car engine work", "draw me a free body diagram",
     "why does the normal force point there", "walk me through this graph"])
 def test_lessons(text):
-    assert wants_lesson(text) and pick(text, None).teach and pick(text, None).tier == "sonnet"
+    assert wants_lesson(text) and pick(text, None).teach and pick(text, None).tier == "explain"
 
 
 @pytest.mark.parametrize("text", [
@@ -75,7 +75,7 @@ def tutor(tmp_path, monkeypatch):
         def handler(req):
             sent.append(json.loads(req.content))
             return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=queue.pop(0))
-        monkeypatch.setattr("pilot.agent.pick", lambda t, l: Route(True, "sonnet", "keywords", teach=True))
+        monkeypatch.setattr("pilot.agent.pick", lambda t, l: Route(True, "explain", "keywords", teach=True))
         client = anthropic.Anthropic(api_key="t", max_retries=0, http_client=anthropic.DefaultHttpxClient(
             transport=httpx2.MockTransport(handler)))
         ui = ui or FakeUi()
@@ -100,7 +100,7 @@ def test_a_follow_up_continues_the_same_conversation(tutor):
     first = r.run("explain this question")
     assert sent[0]["messages"][0]["content"][1]["type"] == "image"  # "this" means something on screen
     again = r.run("why though", lesson=first.lesson)
-    assert said() == ["one", "because"] and again.tier == "sonnet"
+    assert said() == ["one", "because"] and again.tier == "explain"
     m = sent[1]["messages"]
     assert m[0] == sent[0]["messages"][0] and m[1]["role"] == "assistant"
     assert [c["type"] for c in m[2]["content"]] == ["tool_result", "text"] and m[2]["content"][1]["text"] == "why though"

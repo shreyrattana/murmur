@@ -29,6 +29,8 @@ class FakeDesktop:
         self.cuts, self.clip = 0, FakeClip()
 
     def to_screen(self, xy):
+        if isinstance(xy, str):
+            raise ActionError(f"Bad coordinate: {xy!r}")
         if xy[0] >= 1280:
             raise ActionError("outside")
         return xy[0] * 2, xy[1] * 2
@@ -61,6 +63,8 @@ class FakeDesktop:
 
 
 class FakeGate:
+    ask_every_action = False
+
     def __init__(self, rule=lambda n, a: ALLOW, same=True):
         self.rule, self.same, self.trusted, self.asked = rule, same, set(), []
 
@@ -95,8 +99,15 @@ class FakeUi:
         self.reasons.append(reason)
         return self.answer
 
-    def ask(self, question):
+    def ask(self, question, quiet=False):
+        self.quiet = quiet
         return self.reply
+
+    def peek(self, picture):
+        self.peeks = getattr(self, "peeks", 0) + 1
+
+    def take_over(self):
+        self.logs.append(("take over", ""))
 
     def clear_way(self, points):
         pass
@@ -118,7 +129,7 @@ def text(t):
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    def build(replies, route=Route(True, "haiku", "test"), gate=None, ui=None, settings=None, stop=None):
+    def build(replies, route=Route(True, "quick", "test"), gate=None, ui=None, settings=None, stop=None, browser=None):
         sent, queue = [], list(replies)
 
         def handler(req):
@@ -131,7 +142,7 @@ def rig(tmp_path, monkeypatch):
             transport=httpx2.MockTransport(handler)))
         ui, gate, desk = ui or FakeUi(), gate or FakeGate(), FakeDesktop()
         runner = Runner(lambda: client, desk, gate, Ledger(tmp_path / "s.jsonl"), ui, settings or Settings(),
-                        stop or threading.Event(), local=object(), settle=0)
+                        stop or threading.Event(), local=object(), settle=0, browser=browser)
         return runner, sent, desk, ui, gate
     return build
 
@@ -143,10 +154,10 @@ def results(sent, i):
 def test_request_shape_haiku_then_done(rig):
     r, sent, desk, *_ = rig([reply(use("screenshot")), reply(text("All set."), stop="end_turn")])
     out = r.run("open spotify")
-    assert (out.status, out.text, out.tier) == ("done", "All set.", "haiku")
+    assert (out.status, out.text, out.tier) == ("done", "All set.", "quick")
     b = sent[0]["body"]
     assert b["tools"][0] == {"type": "computer_toolset_20260801"}
-    assert [t.get("name") for t in b["tools"][1:]] == ["open_app", "open_url", "ask_user", "save_picture", "paste_picture", "escalate"]
+    assert [t.get("name") for t in b["tools"][1:]] == ["open_app", "open_url", "ask_user", "save_picture", "paste_picture", "watch", "escalate"]
     assert "thinking" not in b and "fallbacks" not in b and "anthropic-beta" not in sent[0]["headers"]
     assert "temperature" not in b and "tool_choice" not in b
     first = results(sent, 1)[0]
@@ -155,7 +166,7 @@ def test_request_shape_haiku_then_done(rig):
 
 def test_opus_gets_betas_and_no_escalate(rig):
     r, sent, *_ = rig([reply(text("ok"), stop="end_turn", model="claude-opus-5-6")])
-    r.run("hard thing", "opus")
+    r.run("hard thing", "expert")
     b = sent[0]["body"]
     assert b["model"] == "claude-opus-5-6" and b["fallbacks"] == "default"
     assert b["thinking"] == {"type": "adaptive", "display": "updates"}
@@ -216,7 +227,7 @@ def test_escalates_with_notes_in_a_new_conversation(rig):
     r, sent, desk, ui, _ = rig([reply(use("escalate", computer=False, progress="found the page")),
                                 reply(text("finished"), stop="end_turn", model="claude-sonnet-5-6")])
     out = r.run("x")
-    assert out.tier == "sonnet" and [s["body"]["model"] for s in sent] == ["claude-haiku-5-5", "claude-sonnet-5-6"]
+    assert out.tier == "bigger" and [s["body"]["model"] for s in sent] == ["claude-haiku-5-5", "claude-sonnet-5-6"]
     assert "found the page" in sent[1]["body"]["messages"][0]["content"] and len(sent[1]["body"]["messages"]) == 1
 
 
@@ -260,7 +271,7 @@ def test_ask_user_and_open_app(rig):
 
 
 def test_plain_question_sends_no_tools(rig):
-    r, sent, desk, *_ = rig([reply(text("Paris"), stop="end_turn")], route=Route(False, "haiku", "test"))
+    r, sent, desk, *_ = rig([reply(text("Paris"), stop="end_turn")], route=Route(False, "quick", "test"))
     assert r.run("capital of france").text == "Paris"
     assert "tools" not in sent[0]["body"] and desk.shots == 0
 
@@ -365,3 +376,19 @@ def test_costs_are_filed_under_the_job(rig):
     r.run("play chess")
     r.run("open spotify")
     assert [(j["task"], j["requests"]) for j in r.ledger.jobs()] == [("open spotify", 1), ("play chess", 2)]
+
+
+def test_watching_something_move(rig):
+    from PIL import Image
+    r, sent, desk, *_ = rig([reply(use("watch", computer=False, seconds=2)), reply(text("ok"), stop="end_turn")])
+    n = iter(range(10 ** 6))
+    desk.grab = lambda: Image.new("RGB", (1280, 720), (min(next(n), 7) * 30,) * 3)  # changes, then stays still
+    r.run("x")
+    got = results(sent, 1)[0]["content"]
+    assert "8 changes in 2 seconds" in got[0]["text"]
+    assert [c["type"] for c in got[1:]] == ["text", "image"] * 6 and got[1]["text"] == "At 0.0 s:"
+    r, sent, desk, *_ = rig([reply(use("watch", computer=False, seconds=1)), reply(text("ok"), stop="end_turn")])
+    desk.grab = lambda: Image.new("RGB", (2560, 1440))
+    r.run("x")
+    got = results(sent, 1)[0]["content"]
+    assert got[0]["text"] == "Nothing moved in 1 seconds." and len(got) == 2

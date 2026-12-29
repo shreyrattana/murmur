@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 from .hotkeys import MODS, command_modifier, join, keys_of, parse
 from .look import Caps, card, label
 
-OLLAMA, CLAUDE = "Ollama", "a Claude API key"
+OLLAMA, CLAUDE = "Ollama", "an API key"
 
 
 def twice(hotkey):
@@ -27,8 +27,11 @@ def topics(settings):
          "writes something new.", ["make this shorter", "write a thank-you note to my coach"], OLLAMA),
         ("Assistant", keys_of(agent), "Small jobs, done for free on this PC: open apps, search, play music, draft emails.",
          ["open Discord", "volume to 30", "set a timer for 10 minutes"], OLLAMA),
-        ("PC Pilot", keys_of(pilot), "Bigger jobs. Claude looks at your screen and works with its own orange pointer. It asks before it "
+        ("PC Pilot", keys_of(pilot), "Bigger jobs. It looks at your screen and works with its own orange pointer. It asks before it "
          "sends, buys or deletes anything.", ["find a cheap flight to Denver in June and show me the best three"], CLAUDE),
+        ("Keep your mouse", keys_of(pilot), "Add “in the background” and PC Pilot works in its own hidden browser while you do something else. "
+         "Good for websites, and it can save what it finds as a Word document.",
+         ["in the background, find three good laptops under $900 and put them in a Word doc"], CLAUDE),
         ("Explain it to me", keys_of(pilot), "Ask PC Pilot to explain something, and it draws it step by step and reads it aloud.",
          ["explain how a pulley works", "where do I click to change my wallpaper"], CLAUDE),
         ("Paste again", keys_of(settings["paste_last_hotkey"]), "Pastes your last dictation again.", [], None),
@@ -58,4 +61,4 @@ def topic_card(title, keys, about, examples, needs, missing):
 
 def missing(ctl):
     """What the user hasn't set up."""
-    return {n for n, ok in ((OLLAMA, ctl.polisher.available), (CLAUDE, ctl.has_key())) if not ok}
+    return {n for n, ok in ((OLLAMA, ctl.polisher.available), (CLAUDE, ctl.can_pilot())) if not ok}

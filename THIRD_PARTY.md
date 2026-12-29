@@ -26,6 +26,6 @@ The full list is in [requirements.txt](requirements.txt). The main ones:
 ## Downloaded when you choose them
 - Whisper speech models, by OpenAI: MIT
 - Kokoro-82M voice: Apache-2.0
-- Qwen2.5 7B and Qwen3 8B: Apache-2.0
+- Qwen2.5 7B, Qwen3 8B and Qwen3.5 9B: Apache-2.0
 - Qwen2.5 3B (the Light model): Qwen Research License, for non-commercial use only
 - Ollama is a separate app that you install yourself: MIT

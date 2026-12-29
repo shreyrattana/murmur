@@ -294,27 +294,38 @@ class Controller(QObject):
 
     # what the guided setup and the Settings page need to know about PC Pilot
     @staticmethod
-    def has_key():
+    def has_key(service=""):
         from pilot.keystore import load_key
-        return bool(load_key())
+        return bool(load_key(service))
+
+    def can_pilot(self):
+        """Is PC Pilot ready to use, whichever company's model does the quick jobs?"""
+        from pilot.others import split
+        service = split(self.pilot_settings().models["quick"])[0]
+        return service in ("ollama", "custom") or self.has_key(service)
 
     @staticmethod
-    def save_key(key):
+    def save_key(key, service=""):
         from pilot.keystore import save_key
-        save_key(key)
+        save_key(key, service)
 
-    def _pilot_settings(self):
+    @staticmethod
+    def delete_key(service=""):
+        from pilot.keystore import delete_key
+        delete_key(service)
+
+    def pilot_settings(self):
         from pilot.config import Settings as PilotSettings
         return self.pilot.settings if self.pilot else PilotSettings.load()
 
     def month_cap(self):
-        return self._pilot_settings().month_cap
+        return self.pilot_settings().month_cap
 
     def spending(self):
         """What PC Pilot has spent, or None for someone who doesn't use it."""
         from pilot.ledger import Ledger
         s = Ledger().summary()
-        return {**s, "cap": self.month_cap()} if s["models"] or self.has_key() else None
+        return {**s, "cap": self.month_cap()} if s["models"] or self.can_pilot() else None
 
     @staticmethod
     def jobs():
@@ -327,7 +338,7 @@ class Controller(QObject):
         Ledger().forget_tasks()
 
     def set_month_cap(self, dollars):
-        s = self._pilot_settings()
+        s = self.pilot_settings()
         s.month_cap = dollars
         s.save()
 

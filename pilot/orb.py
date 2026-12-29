@@ -170,11 +170,12 @@ class Orb(QWidget):
             self.mode = "working"
             self._label(label)
 
-    def question(self, text: str) -> None:
+    def question(self, text: str, quiet: bool = False) -> None:
         self._set("asking", "Needs an answer", text)
         self.field.setPlaceholderText(f"Type it, or hold {self.talk_keys()} and say it" if self.talk_keys() else "Type your answer")
         self._buttons(field=True, yes="Reply")
-        self._focus()
+        if not quiet:  # the user may be typing somewhere else
+            self._focus()
 
     def approval(self, reason: str, can_trust: bool) -> None:
         self._set("approving", "Allow this?", reason)

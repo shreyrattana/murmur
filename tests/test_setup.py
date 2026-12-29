@@ -22,6 +22,7 @@ class Ctl(QObject):
         self.hotkeys, self.polisher = HotkeyEngine(settings), types.SimpleNamespace(available=False)
         self.key, self.cap = None, 10.0
         self.has_key = lambda: bool(self.key)
+        self.can_pilot = self.has_key
         self.save_key = lambda k: setattr(self, "key", k)
         self.month_cap = lambda: self.cap
         self.set_month_cap = lambda c: setattr(self, "cap", c)
@@ -98,7 +99,7 @@ def test_without_ollama_or_a_key(make):
     w.box.setPlainText("hello")
     assert w.try_state.text().startswith("✓")
     w.next.click()
-    assert "Needs Ollama" in words(w) and "Needs a Claude API key" in words(w)
+    assert "Needs Ollama" in words(w) and "Needs an API key" in words(w)
     done = []
     w.finished.connect(lambda: done.append(1))
     w.next.click()

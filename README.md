@@ -8,9 +8,9 @@
 |---|---|---|---|
 | **Dictation** | Speech to text in any app, without the ums and false starts | Nothing else | Free |
 | **Assistant** | Small jobs by voice: open apps, search, music, email drafts. Also smarter dictation clean-up | [Ollama](https://ollama.com), a free AI that runs on your PC | Free |
-| **PC Pilot** | Claude sees your screen and does bigger jobs, or explains something by drawing it | Your own Claude API key | Pay Anthropic for what you use |
+| **PC Pilot** | An AI sees your screen and does bigger jobs, or explains something by drawing it | Your own API key from Anthropic (Claude), OpenAI, Google or OpenRouter, or a strong enough PC to run a model yourself | Pay that company for what you use, or free on your own PC |
 
-You choose. Ollama and the Claude key are both optional, and you can add either one later.
+You choose. Ollama and API keys are both optional, you can add them later, and [you decide which model does what](#choose-your-models).
 
 ## Install
 You need Windows 10 or 11 (64-bit, Intel or AMD) and a few GB of free space.
@@ -30,21 +30,50 @@ The setup does this with you. By hand:
 
 Optional: `ollama pull qwen3:8b` (5.2 GB) makes the assistant's maths explanations better, and helps PC Pilot choose the cheapest Claude model.
 
-## With your own Claude API key
+## With your own API key
+These steps are for Claude, the default. For OpenAI, Google or OpenRouter, skip the setup's Claude step and add your key under **Models**.
 1. Sign in to the [Claude Console](https://platform.claude.com) and add some credit under Billing. The Console is separate from claude.ai.
 2. [Create an API key](https://platform.claude.com/keys/api-keys) and paste it into Murmur's setup.
 
-- **Where the key goes:** Windows Credential Manager on your PC. It's only ever sent to Anthropic. Don't also save it as `ANTHROPIC_API_KEY`: other tools read that, and could spend your credit.
-- **What it costs:** opening an app or playing a song is well under a cent. A drawn explanation is about 3 cents, and a job with many steps is 10 cents or more.
+- **Where keys go:** Windows Credential Manager on your PC. Each one is only ever sent to its own company. Don't also save it as `ANTHROPIC_API_KEY`: other tools read that, and could spend your credit.
+- **What it costs with the default models:** opening an app or playing a song is well under a cent. A drawn explanation is about 3 cents, and a job with many steps is 10 cents or more.
 - **Limits:** PC Pilot checks with you when one job passes $1, and stops for the month at $10. You can change both. Murmur's home page shows what it has spent, in total and for each job. It only counts its own spending, so the Console has the final number.
 
-| Job | Model it picks |
-|---|---|
-| A few obvious steps, short questions | Haiku 5.5 |
-| Several steps, forms, comparing, explanations | Sonnet 5.6 |
-| Expert work | Opus 5.6 |
 
-If a model gets stuck, it hands over to the next one up.
+## Choose your models
+Open **Models** in Murmur. Every job has its own setting, so it fits your PC and your budget.
+
+![The Models page](docs/models.png)
+
+**Start with a ready-made setup**, then change anything you like:
+
+| Setup | Quick jobs | Bigger jobs | Hardest jobs | Explanations |
+|---|---|---|---|---|
+| **Balanced** (default) | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 | Sonnet 5.6 |
+| **Cheapest** | Haiku 5.5 | Haiku 5.5 | Sonnet 5.6 | Haiku 5.5 |
+| **Best quality** | Opus 5.6 | Opus 5.6 | Opus 5.6 | Opus 5.6 |
+| **One model for everything** | any model you choose | same | same | same |
+
+If a model gets stuck, the job moves up to the next one.
+
+**Which models can it use?**
+- **Claude:** every model that can control a screen: Haiku 5.5, Sonnet 5 to 5.6, Opus 4.8 to 5.6, and Fable 5 to 5.2.
+- **OpenAI, Google Gemini and OpenRouter:** add your own key, and their models that can see and use tools appear in the list with their prices. An OpenAI key is separate from a ChatGPT subscription.
+- **Any other service that copies OpenAI's API**, such as LM Studio: give its address. Murmur can't know its price, so it counts it as expensive.
+- **Ollama models on your own PC** that can see and use tools, for free.
+
+PC Pilot was made for Claude, and that's what it has been used with most. The other connections are tested with a local model and a pretend server, not with every company's models, so watch the first few jobs. The same safety checks and spending limits apply to all of them.
+
+**What suits your PC?** Click **Choose what suits this PC**, or use this as a guide:
+
+| Graphics memory (NVIDIA) | Speech | Clean-up and assistant | Free background look-ups |
+|---|---|---|---|
+| None, or under 6 GB | Small | `qwen2.5:3b-instruct` | Off (your model for quick jobs does them) |
+| 6 to 10 GB | Large v3 Turbo | `qwen2.5:3b-instruct` or `7b` | `qwen3.5:4b` |
+| 12 to 16 GB | Large v3 Turbo | `qwen2.5:7b-instruct` | `qwen3.5:9b` |
+| 24 GB or more | Large v3 Turbo | `qwen2.5:14b-instruct` | `qwen3.5:27b` |
+
+Murmur can only measure NVIDIA cards, so with another make, choose by hand. Only the 12 GB row has been tested in daily use. Bigger models should do better, and smaller ones make more mistakes. In our tests of 13 small web jobs, `qwen3.5:9b` got 12 right and a 4B version got 9. Free models are fine for look-ups and simple clicks, but in our tests they sometimes said a step was done when it wasn't, and they were poor at drawn explanations. Keep a stronger model for those.
 
 ## Keys
 | Keys | What they do |
@@ -69,6 +98,15 @@ If a model gets stuck, it hands over to the next one up.
 - "Screenshot the torque questions in my textbook and put them in a Word doc"
 - "Explain why a spinning ball curves", "solve this", "where do I click to change my wallpaper?"
 
+**Want to keep your mouse?** Add "in the background" or "while I play": "in the background, find three good laptops under $900 and put them in a Word doc". PC Pilot then works in a hidden browser of its own (it uses your Chrome or Edge), and never takes your mouse, keyboard or screen. It can save what it finds as a Word document.
+- **Free look-ups:** with a model such as `qwen3.5:9b` in Ollama (see [Choose your models](#choose-your-models)), simple background look-ups are free. It has a separate browser that isn't signed in to anything, never gets jobs about accounts, messages or money, and hands over to your model for quick jobs when it gets stuck or wants to press something risky. It makes more mistakes. Say "use Claude" to skip it, or "use the free model" to try it on a bigger look-up. You can turn it off under Models.
+- **Signing in:** its browser starts out signed in to nothing. The first time it needs a site such as Gmail, it opens a window for you to sign in yourself. You can also do that ahead of time in PC Pilot's settings.
+- **What it can't do there:** use your desktop apps, or tabs you already have open. If a job needs those, it asks before using your screen.
+- **Watch it:** right-click the orb and open the activity window to see what its browser is showing.
+- **Stop it:** click stop under the orb, press Ctrl + Alt + Q, or hold the PC Pilot keys and say "stop". Esc and the corner of the screen are left alone, because you're using them.
+
+**Things that move:** PC Pilot normally works from single screenshots. For a game, a video or a loading bar, it can watch for up to 10 seconds and look at several pictures from that time. It isn't live video.
+
 Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while one is open to ask about it.
 
 ![A worked problem on the explanation board](docs/explain.png)
@@ -83,7 +121,8 @@ Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while
 
 ## Privacy
 - **Dictation, the assistant and the voice run on your PC.** Your recordings aren't saved or sent anywhere. What you dictated, and what you asked PC Pilot to do, is kept in a history on your PC, which you can clear.
-- **PC Pilot sends your request and pictures of your main screen to Anthropic** while it works, using your key. Anthropic's own terms cover what happens to them there. Close anything private first.
+- **PC Pilot sends your request and pictures of your main screen to the company whose model you chose** while it works, using your key. That company's own terms cover what happens to them there. For example, Anthropic keeps what is sent to Opus 5.6 and the Fable models for 30 days. Close anything private first. With an Ollama model, nothing leaves your PC.
+- **Background jobs** use a separate browser profile in `data\pilot\browser`. It holds the sign-ins you gave it, so treat that folder like your own browser's.
 - Murmur has no account, no tracking, and no server of its own. It goes online for downloads, to check with Hugging Face that its speech model is current, for PC Pilot, and to open websites you ask for.
 - To hear your hotkeys, it watches the keyboard all the time. It doesn't record what you type.
 
@@ -110,4 +149,4 @@ Explanations are drawn step by step and read aloud. Hold the PC Pilot keys while
 
 GitHub also installs it on a clean Windows PC and runs the tests after every change. That covers Python 3.12 and 3.13 without a graphics card. Speech, Ollama and PC Pilot in daily use have been tried on one Windows 11 PC with an NVIDIA card.
 
-[MIT License](LICENSE). Other people's work that Murmur uses is listed in [THIRD_PARTY.md](THIRD_PARTY.md). Murmur isn't made by or connected to Anthropic, Ollama or OpenAI.
+[MIT License](LICENSE). Other people's work that Murmur uses is listed in [THIRD_PARTY.md](THIRD_PARTY.md). Murmur isn't made by or connected to Anthropic, OpenAI, Google, OpenRouter or Ollama.

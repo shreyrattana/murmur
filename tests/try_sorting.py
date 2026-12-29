@@ -6,17 +6,17 @@ from pilot.config import Settings
 from pilot.router import Local, pick
 
 SAMPLES = [("fix the spelling: i cant beleive its friday", {"local"}, False),
-           ("what's 18% of 240", {"local", "haiku"}, False),
-           ("open spotify and play lofi beats", {"haiku"}, True),
-           ("turn on night light", {"haiku"}, True),
-           ("what's on my screen right now?", {"haiku"}, True),
-           ("who won the 2022 world cup", {"haiku"}, False),
-           ("find 3 flights from Phoenix to Seattle in March and put the prices in a google sheet", {"sonnet", "opus"}, True),
-           ("fill in this job application using my resume in Documents", {"sonnet", "opus"}, True),
-           ("model a phone stand in Fusion 360 with a 15 degree tilt", {"opus"}, True),
-           ("go through my last 50 emails and draft replies to the important ones", {"sonnet", "opus"}, True),
-           ("close all my chrome tabs except youtube", {"haiku", "sonnet"}, True),
-           ("explain how options theta decay works", {"haiku", "sonnet"}, False)]
+           ("what's 18% of 240", {"local", "quick"}, False),
+           ("open spotify and play lofi beats", {"quick"}, True),
+           ("turn on night light", {"quick"}, True),
+           ("what's on my screen right now?", {"quick"}, True),
+           ("who won the 2022 world cup", {"quick"}, False),
+           ("find 3 flights from Phoenix to Seattle in March and put the prices in a google sheet", {"bigger", "expert"}, True),
+           ("fill in this job application using my resume in Documents", {"bigger", "expert"}, True),
+           ("model a phone stand in Fusion 360 with a 15 degree tilt", {"expert"}, True),
+           ("go through my last 50 emails and draft replies to the important ones", {"bigger", "expert"}, True),
+           ("close all my chrome tabs except youtube", {"quick", "bigger"}, True),
+           ("explain how options theta decay works", {"explain"}, True)]
 local, ok = Local(Settings()), 0
 for task, tiers, screen in SAMPLES:
     t = time.time(); r = pick(task, local); good = r.tier in tiers and r.screen == screen; ok += good

@@ -1,6 +1,7 @@
 """Runs PC Pilot inside Murmur: takes requests, drives the orb and pointer, and keeps the activity panel."""
 from __future__ import annotations
 
+import base64
 import ctypes
 import re
 import threading
@@ -9,14 +10,17 @@ from ctypes import wintypes
 
 import anthropic
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextBlockFormat, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import keystore
 from .agent import Runner
-from .config import DATA, Settings
-from .desktop import Desktop
+from .background import ASKED
+from .browser import Browser
+from .free import PROFILE as SIGNED_OUT
+from .config import DATA, LADDER, Settings
+from .desktop import ActionError, Desktop
 from .ledger import Ledger
 from .orb import Orb, Pointer, hide_from_capture
 from .router import SIMPLE
@@ -32,8 +36,6 @@ WM_HOTKEY = 0x0312
 CTRL_ALT = 0x1 | 0x2 | 0x4000
 STOP_WORDS = re.compile(r"(please )?(stop(ped|s|ping)?|cancel|abort|never ?mind)( (it|that|now|everything|please|pc pilot))*", re.I)
 
-CHOICES = [("Pick for me", "auto"), ("Local (free)", "local"), ("Haiku 5.5", "haiku"), ("Sonnet 5.6", "sonnet"),
-           ("Opus 5.6", "opus")]
 STYLE = """
 * { font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 14px; color: #1a1a1a; }
 QWidget#root { background: #f5f4f0; }
@@ -63,7 +65,9 @@ class Bridge(QObject):
     """Carries requests from the working thread to the screen, and answers back."""
     logged = Signal(str, str)
     approve_wanted = Signal(str, bool, object)
-    ask_wanted = Signal(str)
+    ask_wanted = Signal(str, bool)
+    peek_wanted = Signal(str)
+    taking_over = Signal()
     move_wanted = Signal(object)
     glide_wanted = Signal(object)
     lesson_wanted = Signal(object)
@@ -94,8 +98,15 @@ class Bridge(QObject):
     def approve(self, reason: str, can_trust: bool, at=None) -> str:
         return self._wait(self.approve_wanted, reason, can_trust, at) or "no"
 
-    def ask(self, question: str) -> str | None:
-        return self._wait(self.ask_wanted, question)
+    def ask(self, question: str, quiet: bool = False) -> str | None:
+        return self._wait(self.ask_wanted, question, quiet)
+
+    def peek(self, picture: str) -> None:
+        self.peek_wanted.emit(picture)
+
+    def take_over(self) -> None:
+        self.taking_over.emit()
+        time.sleep(0.4)  # Murmur's window moves out of the way
 
     def clear_way(self, points) -> None:
         r = self.box()
@@ -112,6 +123,9 @@ class Bridge(QObject):
 
     def lesson(self, step: dict) -> None:
         self.lesson_wanted.emit(step)
+
+
+BROWSER_IDLE_MS = 10 * 60 * 1000
 
 
 class _NoKey(Exception):
@@ -133,6 +147,12 @@ class Pilot(QObject):
         self.runner = None
         self.gate = Gate(Inspector(), ask_every_action=settings.ask_every_action)
         self.make_runner = make_runner or self._runner
+        self.browser = Browser()  # for jobs in the background
+        self.free_browser = Browser(SIGNED_OUT)  # and one that isn't signed in to anything, for the free model
+        self.background = False
+        self.idle = QTimer(self)
+        self.idle.setSingleShot(True)
+        self.idle.timeout.connect(lambda: self.worker or threading.Thread(target=self._close_browsers, daemon=True).start())
         self.panel = Panel(self)
         self.orb = Orb(settings.orb_spot, self._save_spot, talk_keys)
         self.pointer = Pointer()
@@ -145,6 +165,8 @@ class Pilot(QObject):
         b.move_wanted.connect(self._dodge)
         b.glide_wanted.connect(lambda pt: self.pointer.go(*pt))
         b.lesson_wanted.connect(self._draw)
+        b.peek_wanted.connect(self.panel.peek)
+        b.taking_over.connect(self._take_over)
         b.finished.connect(self._finished)
         self.pointer.arrived.connect(b.arrived.set)
         self.orb.stop_clicked.connect(self.request_stop)
@@ -161,7 +183,8 @@ class Pilot(QObject):
             return anthropic.Anthropic(api_key=key, timeout=180)
         desktop = Desktop()
         self.gate.reader = Reader(desktop.grab, desktop.width, desktop.height)
-        return Runner(client, desktop, self.gate, self.ledger, self.bridge, self.settings, self.stop)
+        return Runner(client, desktop, self.gate, self.ledger, self.bridge, self.settings, self.stop, browser=self.browser,
+                      free_browser=self.free_browser)
 
     def submit(self, task: str) -> None:
         if self.worker:
@@ -174,8 +197,10 @@ class Pilot(QObject):
         if lesson or wants_lesson(task):
             self._warm_up_board()
         self.stop.clear()
+        self.background = bool(ASKED.search(task)) and not lesson
+        self.idle.stop()
         self.panel.begin(task)
-        self.orb.working("Working", heard=task)
+        self.orb.working("Working in the background" if self.background else "Working", heard=task)
         choice = self.panel.choice.currentData()
         self.runner = runner = self.make_runner()
 
@@ -192,6 +217,11 @@ class Pilot(QObject):
 
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
+        if not self.background:  # it won't touch the user's windows, so they can stay where they are
+            self.task_started.emit()
+
+    def _take_over(self) -> None:
+        self.background = False
         self.task_started.emit()
 
     def request_stop(self) -> None:
@@ -205,6 +235,7 @@ class Pilot(QObject):
     def _finished(self, out) -> None:
         status, text = out
         self.worker = self.runner = None
+        self.idle.start(BROWSER_IDLE_MS)
         self.pointer.rest()
         self.orb.place()
         self._log({"done": "done", "stopped": "note"}.get(status, "error"), text)
@@ -324,6 +355,8 @@ class Pilot(QObject):
         if self.board_open() and self.board.passing:  # just pointing at something, so one Esc is enough
             return self.board.close_board()
         now = time.monotonic()
+        if self.runner is not None and getattr(self.runner, "background", False):
+            return  # the user is busy in other apps, where Esc is meant for them
         if not self.worker or now - getattr(getattr(self.runner, "desktop", None), "esc_at", 0.0) < 0.4:
             return
         if now - self._esc < 1.0:
@@ -344,11 +377,11 @@ class Pilot(QObject):
             self.pointer.wait_here(True)
             self._dodge([at])
 
-    def _show_ask(self, question: str) -> None:
+    def _show_ask(self, question: str, quiet: bool = False) -> None:
         if self.stop.is_set():
             return self._answer(None)
         self.orb_asks = "question"
-        self._pending = lambda: self.orb.question(question)
+        self._pending = lambda: self.orb.question(question, quiet)
         self._pending()
 
     def _answer(self, value: str | None) -> None:
@@ -377,6 +410,11 @@ class Pilot(QObject):
     def shutdown(self) -> None:
         self.request_stop()
         self.panel.release_keys()
+        self._close_browsers()
+
+    def _close_browsers(self) -> None:
+        self.browser.close()
+        self.free_browser.close()
 
 
 class Panel(QWidget):
@@ -400,7 +438,7 @@ class Panel(QWidget):
         self.hotkeys = [bool(user32.RegisterHotKey(hwnd, 1, CTRL_ALT, 0x51)),
                         bool(user32.RegisterHotKey(hwnd, 2, CTRL_ALT, 0x50))]
         self.log("model", "Hold your PC Pilot keys and say what you want done, or press Ctrl+Alt+P and type it.\n"
-                          "While it works, it sends pictures of your main screen to Claude, so close anything private first.\n"
+                          "While it works, it sends pictures of your main screen to the company whose model you chose, so close anything private first.\n"
                           "To stop it, press Esc twice or Ctrl+Alt+Q, or push the mouse into the top-left corner.")
         self.refresh()
 
@@ -412,11 +450,14 @@ class Panel(QWidget):
         self.view = QTextBrowser()
         self.view.setOpenLinks(False)
         col.addWidget(self.view, 1)
+        self.glimpse = QLabel()  # what the background browser looks like, while it works
+        self.glimpse.setAccessibleName("What PC Pilot's own browser is showing")
+        self.glimpse.hide()
+        col.addWidget(self.glimpse, 0, Qt.AlignmentFlag.AlignHCenter)
         row = QHBoxLayout()
         self.choice = QComboBox()
-        for label, value in CHOICES:
-            self.choice.addItem(label, value)
         self.choice.setAccessibleName("Model")
+        self._fill_choices()
         row.addWidget(QLabel("Model"))
         row.addWidget(self.choice, 1)
         row.addWidget(QPushButton("Settings", clicked=self._to_settings))
@@ -439,14 +480,18 @@ class Panel(QWidget):
         for box in (self.month, self.task):
             box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.every = QCheckBox("Ask me before every action")
+        self.free = QCheckBox("Use a free model on this PC for simple background look-ups")
+        self.free.setToolTip(f"Needs {self.pilot.settings.free_model} in Ollama. Your model for quick jobs takes over when it gets stuck.")
         form.addRow("Claude API key", self.key)
         form.addRow(self.key_state)
         form.addRow("Stop for the month at", self.month)
         form.addRow("Check with me when one task passes", self.task)
         form.addRow(self.every)
+        form.addRow(self.free)
         col.addLayout(form)
         col.addWidget(QPushButton("Open the API keys page", clicked=lambda: QDesktopServices.openUrl(
             QUrl("https://platform.claude.com/keys/api-keys"))))
+        col.addWidget(QPushButton("Sign in to sites for background jobs", clicked=self._sign_in))
         self.forget = QPushButton("Remove the saved key", clicked=self._forget_key)
         col.addWidget(self.forget)
         col.addStretch(1)
@@ -456,7 +501,22 @@ class Panel(QWidget):
         col.addLayout(row)
         return page
 
+    def _fill_choices(self) -> None:
+        """The models this user has chosen, each one once."""
+        s, was = self.pilot.settings, self.choice.currentData()
+        self.choice.clear()
+        self.choice.addItem("Pick for me", "auto")
+        self.choice.addItem("Free models only", "local")
+        seen = set()
+        for role in LADDER:
+            m = s.model(role)
+            if m.id not in seen:
+                seen.add(m.id)
+                self.choice.addItem(m.label, role)
+        self.choice.setCurrentIndex(max(0, self.choice.findData(was)))
+
     def open(self, settings: bool = False) -> None:
+        self._fill_choices()
         self._to_settings() if settings else self.pages.setCurrentIndex(0)
         self.refresh()
         self.showNormal()
@@ -473,6 +533,7 @@ class Panel(QWidget):
         self.month.setValue(s.month_cap)
         self.task.setValue(s.task_cap)
         self.every.setChecked(s.ask_every_action)
+        self.free.setChecked(s.use_free_model)
         self.pages.setCurrentIndex(1)
 
     def _save_settings(self) -> None:
@@ -485,9 +546,20 @@ class Panel(QWidget):
             self.key.clear()
         s.month_cap, s.task_cap = self.month.value(), self.task.value()
         s.ask_every_action = self.pilot.gate.ask_every_action = self.every.isChecked()
+        s.use_free_model = self.free.isChecked()
         s.save()
         self.refresh()
         self.pages.setCurrentIndex(0)
+
+    def _sign_in(self) -> None:
+        if self.pilot.worker and self.pilot.background:
+            return QMessageBox.information(self, "PC Pilot", "Its browser is busy with a job. Try again when that's done.")
+        QMessageBox.information(self, "PC Pilot", "PC Pilot's own browser will open. Sign in to the sites you want background jobs to use, "
+                                "then close the window.")
+        try:
+            self.pilot.browser.sign_in("https://www.google.com")
+        except ActionError as e:
+            QMessageBox.warning(self, "PC Pilot", str(e))
 
     def _forget_key(self) -> None:
         keystore.delete_key()
@@ -496,6 +568,7 @@ class Panel(QWidget):
     # --- activity ---------------------------------------------------------------------------------------------
     def begin(self, task: str) -> None:
         self._cost = ""
+        self.glimpse.hide()
         self.log("you", task)
 
     def log(self, kind: str, text: str) -> None:
@@ -515,6 +588,15 @@ class Panel(QWidget):
         cur.insertText(text.replace("\n", "\u2028"), look)
         bar = self.view.verticalScrollBar()
         QTimer.singleShot(0, lambda: bar.setValue(bar.maximum()))
+
+    def peek(self, picture: str) -> None:
+        pm = QPixmap()
+        pm.loadFromData(base64.b64decode(picture))
+        ratio = self.devicePixelRatioF()
+        pm = pm.scaledToWidth(round(384 * ratio), Qt.TransformationMode.SmoothTransformation)
+        pm.setDevicePixelRatio(ratio)
+        self.glimpse.setPixmap(pm)
+        self.glimpse.show()
 
     def refresh(self) -> None:
         total, cap = self.pilot.ledger.month_total(), self.pilot.settings.month_cap

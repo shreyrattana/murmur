@@ -163,7 +163,7 @@ def test_stop_words(make):
 
 
 def test_key_store_round_trip(monkeypatch):
-    monkeypatch.setattr(ui.keystore, "TARGET", "PC Pilot - test entry")
+    monkeypatch.setattr(ui.keystore, "_target", lambda service: "PC Pilot - test entry" + service)
     ui.keystore.save_key("  sk-ant-test-123 ")
     assert ui.keystore.load_key() == "sk-ant-test-123"
     ui.keystore.delete_key()
@@ -248,3 +248,47 @@ def test_closing_the_board_stops_the_lesson(make):
     board.close_board()
     assert p.stop.is_set()
     spin(lambda: p.worker is None)
+
+
+def test_a_background_job_leaves_the_user_alone(make):
+    import base64
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (1280, 720), "red").save(buf, "PNG")
+
+    def job(task, choice):
+        if "background" in task:
+            p.bridge.peek(base64.b64encode(buf.getvalue()).decode())
+        got.append(p.bridge.ask("Which one?", quiet=True))
+        return Result("done", "Found it.")
+    got, focused, moved = [], [], []
+    p = make(job)
+    p.orb._focus = lambda: focused.append(1)
+    p.task_started.connect(lambda: moved.append(1))
+    p.heard("find laptops in the background")
+    assert p.background and p.orb.state.text() == "Working in the background"
+    spin(lambda: p.orb.mode == "asking")
+    assert not focused and not moved  # it doesn't take the keyboard to ask, and Murmur's window stays where it is
+    p.runner.background = True
+    p.esc(), p.esc()
+    assert not p.stop.is_set()  # Esc belongs to whatever the user is doing
+    assert p.panel.glimpse.isVisibleTo(p.panel) and p.panel.glimpse.pixmap().width() > 300
+    p.heard("the blue one")
+    spin(lambda: p.worker is None)
+    assert got == ["the blue one"] and p.orb.text.text() == "Found it."
+    p.heard("open spotify")
+    spin(lambda: p.orb.mode == "asking")
+    assert moved == [1] and not p.background and not p.panel.glimpse.isVisibleTo(p.panel)
+    p.request_stop()
+    spin(lambda: p.worker is None)
+
+
+def test_going_on_with_the_real_screen(make):
+    moved = []
+    p = make(lambda t, c: (p.bridge.take_over(), Result("done", "ok"))[1])
+    p.task_started.connect(lambda: moved.append(1))
+    p.heard("edit my photo in the background")
+    assert not moved
+    spin(lambda: p.worker is None)
+    assert moved == [1] and not p.background

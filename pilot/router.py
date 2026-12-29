@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from .config import Settings
 from .teach import wants_lesson
 
-TIERS = ("local", "haiku", "sonnet", "opus")
+TIERS = ("local", "quick", "bigger", "expert")
 
 SORT_PROMPT = """You sort requests for a Windows assistant that can see and control the user's screen.
 
@@ -21,21 +21,21 @@ level:
 - "local": screen is false, and the request already contains everything needed: rewording or fixing text it includes,
   simple sums, a greeting. Any question about the world (people, sport, history, how things work, news, prices, code,
   advice) is not local.
-- "haiku": screen tasks with a few obvious steps, such as opening an app or site, one search, changing one setting,
+- "quick": screen tasks with a few obvious steps, such as opening an app or site, one search, changing one setting,
   playing something. Also short factual questions.
-- "sonnet": the normal choice for screen tasks with several steps: filling in forms, comparing a few things, moving
+- "bigger": the normal choice for screen tasks with several steps: filling in forms, comparing a few things, moving
   information between pages or apps, tidying files, working through a list. Also questions that need a real explanation.
-- "opus": only for expert work: 3D design, video editing, building complex spreadsheets, long research reports,
+- "expert": only for expert work: 3D design, video editing, building complex spreadsheets, long research reports,
   or fixing something that keeps going wrong.
 
-A stronger model can take over later, so if you are unsure between haiku, sonnet and opus, choose the lower one.
+A stronger model can take over later, so if you are unsure between quick, bigger and expert, choose the lower one.
 
 Examples:
 "make this sound friendlier: send me the file" -> {"screen": false, "level": "local"}
-"how tall is mount everest" -> {"screen": false, "level": "haiku"}
-"open the calculator" -> {"screen": true, "level": "haiku"}
-"look up five laptops under $900 and list them in a note" -> {"screen": true, "level": "sonnet"}
-"cut my gameplay clip into a 30 second edit in DaVinci Resolve" -> {"screen": true, "level": "opus"}"""
+"how tall is mount everest" -> {"screen": false, "level": "quick"}
+"open the calculator" -> {"screen": true, "level": "quick"}
+"look up five laptops under $900 and list them in a note" -> {"screen": true, "level": "bigger"}
+"cut my gameplay clip into a 30 second edit in DaVinci Resolve" -> {"screen": true, "level": "expert"}"""
 
 SORT_SCHEMA = {
     "type": "object",
@@ -55,14 +55,14 @@ class Route:
 class Local:
     """A model running on this PC through Ollama."""
 
-    def __init__(self, settings: Settings):
-        self.s = settings
+    def __init__(self, settings: Settings, context: int = 8192):
+        self.s, self.context = settings, context
 
     def chat(self, system: str, user: str, schema: dict | None = None, timeout: float = 60) -> str:
         body = {
             "model": self.s.local_model, "stream": False, "think": False, "keep_alive": "5m",
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "options": {"temperature": 0 if schema else 0.4, "num_ctx": 8192, "num_predict": 60 if schema else 1200},
+            "options": {"temperature": 0 if schema else 0.4, "num_ctx": self.context, "num_predict": 60 if schema else 1200},
         }
         if schema:
             body["format"] = schema
@@ -82,7 +82,7 @@ HARD_WORDS = re.compile(r"\b(research|compare|analy[sz]e|spreadsheet|excel|repor
 def by_keywords(task: str) -> Route:
     screen = bool(SCREEN_WORDS.search(task))
     hard = len(HARD_WORDS.findall(task)) + (len(task) > 300) + (len(re.findall(r"\b(then|and|after)\b", task, re.I)) > 2)
-    return Route(screen, "opus" if hard >= 3 else "sonnet" if hard else "haiku", "keywords")
+    return Route(screen, "expert" if hard >= 3 else "bigger" if hard else "quick", "keywords")
 
 
 SIMPLE = re.compile(r"(?:please |can you |could you |hey |ok(?:ay)?,? )*(open|launch|start|play|pause|resume|skip|search|google|"
@@ -91,10 +91,12 @@ SIMPLE = re.compile(r"(?:please |can you |could you |hey |ok(?:ay)?,? )*(open|la
 
 def pick(task: str, local: Local) -> Route:
     if wants_lesson(task):
-        return Route(True, "sonnet", "keywords", teach=True)
+        return Route(True, "explain", "keywords", teach=True)
     # Short, plain commands go straight to the quick model, without waiting for the local one to wake up.
     if SIMPLE.match(task.strip()) and len(task.split()) <= 14 and not HARD_WORDS.search(task):
-        return Route(True, "haiku", "keywords")
+        return Route(True, "quick", "keywords")
+    if not getattr(getattr(local, "s", None), "local_model", "x"):  # sorting with a local model is switched off
+        return by_keywords(task)
     try:
         raw = json.loads(local.chat(SORT_PROMPT, task, SORT_SCHEMA, timeout=45))
         screen, tier = bool(raw["screen"]), raw["level"]
@@ -103,5 +105,5 @@ def pick(task: str, local: Local) -> Route:
     except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError):
         return by_keywords(task)
     if screen and tier == "local":
-        tier = "haiku"  # the local model can't see the screen
+        tier = "quick"  # the local model can't see the screen
     return Route(screen, tier, "local model")

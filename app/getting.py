@@ -10,6 +10,12 @@ import requests
 
 from .config import MODELS, log
 
+LOOKUP_MODELS = [  # for free background look-ups: (name, GB to download, graphics memory it wants)
+    ("qwen3.5:4b", 3.3, 6),
+    ("qwen3.5:9b", 6.6, 11),
+    ("qwen3.5:27b", 17.5, 23),
+]
+CLEANUP_MODELS = [("qwen2.5:3b-instruct", 1.9, 0), ("qwen2.5:7b-instruct", 4.7, 7.5), ("qwen2.5:14b-instruct", 9.0, 15)]
 OLLAMA_PAGE = "https://ollama.com/download/windows"
 AI_MODELS = [
     ("qwen2.5:7b-instruct", "Best", "4.7 GB. Needs a graphics card with about 8 GB of memory to be quick."),
@@ -50,6 +56,15 @@ def has_gpu_speech():
 
 def suggested_speech():
     return "large-v3-turbo" if has_gpu_speech() else "small.en"
+
+
+def suggested(models, memory):
+    """The biggest of these that fits a graphics card with this much memory, or None."""
+    return next((name for name, _, wants in reversed(models) if memory >= wants), None)
+
+
+def size_of(name):
+    return next((gb for n, gb, _ in LOOKUP_MODELS + CLEANUP_MODELS if n == name), None)
 
 
 def suggested_ai():

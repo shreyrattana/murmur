@@ -178,6 +178,10 @@ QPushButton#keys { padding: 0; text-align: left; }
 QPushButton#keys[listening="true"] { border: 2px solid #FFA946; background: #FFF9F0; }
 #warnnote { color: #A85F00; font-size: 13px; }
 #needs { color: #A85F00; background: #FFF3E2; border: 1px solid #F3D3A4; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+QListWidget#models { background: #FFFFFF; border: 1px solid #DEDACF; border-radius: 9px; padding: 5px; outline: none; }
+QListWidget#models::item { padding: 7px 10px; border-radius: 6px; }
+QListWidget#models::item:hover { background: #F5F4F0; }
+QListWidget#models::item:selected { background: #EEEBE3; color: #1A1A1A; }
 QProgressBar { background: #EAE7DF; border: none; border-radius: 3px; }
 QProgressBar::chunk { background: #1A1A1A; border-radius: 3px; }
 QDoubleSpinBox { background: #FFFFFF; border: 1px solid #DEDACF; border-radius: 9px; padding: 8px 11px; }

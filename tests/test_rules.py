@@ -109,7 +109,7 @@ def test_costs():
     assert cost_of("claude-haiku-5-5", u) == pytest.approx((100 + 500 + 100 + 250) / 1e6)
     big = NS(input_tokens=200_000, output_tokens=0)
     assert cost_of("claude-haiku-5-5", big) == pytest.approx(0.10)
-    assert cost_of("something-new", u) == cost_of("claude-opus-5-6", u)
+    assert cost_of("something-new", u) == cost_of("claude-fable-5", u)
 
 
 def test_ledger_counts_this_month_only(tmp_path):
@@ -146,16 +146,16 @@ def test_simple_commands_skip_the_local_model():
     class Never:
         def chat(self, *a, **k):
             raise AssertionError("asked the local model")
-    assert router.pick("Open Spotify and play Michael Jackson.", Never()).tier == "haiku"
+    assert router.pick("Open Spotify and play Michael Jackson.", Never()).tier == "quick"
 
 
 def test_routing():
     assert router.pick("x", Says({"screen": False, "level": "local"})).tier == "local"
-    assert router.pick("x", Says({"screen": True, "level": "local"})).tier == "haiku"
+    assert router.pick("x", Says({"screen": True, "level": "local"})).tier == "quick"
     for bad in ("nonsense", {"level": "giant", "screen": True}, OSError("down")):
         r = router.pick("could we get youtube open", Says(bad))
-        assert (r.by, r.screen, r.tier) == ("keywords", True, "haiku")
-    assert router.by_keywords("research and compare every laptop then build a spreadsheet report").tier == "opus"
+        assert (r.by, r.screen, r.tier) == ("keywords", True, "quick")
+    assert router.by_keywords("research and compare every laptop then build a spreadsheet report").tier == "expert"
 
 
 def test_settings_survive_bad_files(tmp_path):

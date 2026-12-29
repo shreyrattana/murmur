@@ -220,6 +220,12 @@ class Gate:
             return Verdict("ask", "You chose to approve every action.")
         return verdict
 
+    def check_field(self, text: str, target: Target) -> Verdict:
+        """Filling in a field directly, rather than typing where the keyboard is."""
+        self._judged = [(target.pid, target.name, target.kind)]
+        verdict = self._keyboard("type", text, target)
+        return Verdict("ask", "You chose to approve every action.") if verdict.action == "allow" and self.ask_every_action else verdict
+
     def _check(self, name: str, args: dict, points) -> Verdict:
         if name == "open_url":
             return self._url(str(args.get("url", "")))

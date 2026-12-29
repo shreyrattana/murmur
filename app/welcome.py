@@ -507,7 +507,8 @@ class Setup(QWidget):
         row.addWidget(self.cap)
         row.addStretch(1)
         v.addLayout(row)
-        for text in ("Opening an app or playing a song costs well under a cent. An explanation costs about 3 cents, and a job with many steps "
+        for text in ("Have a key from OpenAI, Google or OpenRouter instead? Skip this step and add it later under Models.",
+                     "Opening an app or playing a song costs well under a cent. An explanation costs about 3 cents, and a job with many steps "
                      "10 cents or more.",
                      "While it works, PC Pilot sends pictures of your main screen to Claude, so close anything private first. Your key is kept "
                      "in Windows Credential Manager on this PC."):

@@ -10,12 +10,13 @@ from PySide6.QtWidgets import (
 )
 
 from .audio import input_devices
-from . import getting, guide
-from .config import ICON_PATH, LANGUAGES, WHISPER_MODELS
+from . import getting, guide, modelpage
+from .config import ICON_PATH, LANGUAGES
 from .hotkeys import KINDS, said
 from .keyfield import KeyField
 from .look import FAINT, INK, Banner, Caps, app_name, card, icon, label, mark, picture, quiet_title_bar, rule, stylesheet, tool
 
+MODELS = 8
 SPENDING = 7  # opened from the home page, so it has no button of its own at the side
 BILLING = "https://platform.claude.com/spending/billing"
 STYLE_CHOICES = [
@@ -34,11 +35,25 @@ CATEGORIES = [
 def shortcuts(settings):
     """[(name, keys, what it does)] for the shortcuts that are switched on."""
     names = {"Dictate hands-free": "Hands-free", "Change text by voice": "Command mode", "Paste again": "Paste last"}
-    return [(names.get(t[0], t[0]), t[1], t[2]) for t in guide.topics(settings) if t[0] not in ("Explain it to me", "Stop")]
+    return [(names.get(t[0], t[0]), t[1], t[2]) for t in guide.topics(settings) if t[0] not in ("Explain it to me", "Keep your mouse", "Stop")]
+
+
+def model_name(m):
+    if m.startswith("claude-"):
+        return m.split("-")[1].title()
+    from pilot.others import split
+    service, name = split(m)
+    if service in ("", "ollama"):
+        return "Free model"
+    from pilot.config import find_model
+    label = find_model(m).label
+    return name if label == m else label
 
 
 def cents(x):
     """Small amounts are easier to read as cents."""
+    if x == 0:
+        return "Free"
     return dollars(x) if x >= 0.995 else f"{x * 100:.1f}¢" if x >= 0.0005 else "under 0.1¢"
 
 
@@ -221,7 +236,8 @@ class Hub(QMainWindow):
         inside.addWidget(self.stack)
         h.addWidget(panel, 1)
         self.setCentralWidget(root)
-        self.makers = (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings, self._guide, self._spending)
+        self.makers = (self._home, self._assistant, self._dictionary, self._snippets, self._style, self._settings, self._guide, self._spending,
+                       lambda: modelpage.build(self))
         for make in self.makers:
             self.stack.addWidget(make())
         self.nav.idClicked.connect(self.open_page)
@@ -251,6 +267,7 @@ class Hub(QMainWindow):
         v.addSpacing(4)
         v.addWidget(self._rail_button("Ask PC Pilot", "sparkles", self.ctl.ask_pilot))
         v.addWidget(self._rail_button("How to use", "help", page=len(self.PAGES) + 1))
+        v.addWidget(self._rail_button("Models", "sliders", page=MODELS))
         v.addWidget(self._rail_button("Settings", "gear", page=len(self.PAGES)))
         self.status = self._rail_button("Getting ready", "dot", self._show_status)
         v.addWidget(self.status)
@@ -295,6 +312,8 @@ class Hub(QMainWindow):
             self.refresh()
         elif page == len(self.PAGES) + 1:
             self._remake(page)  # what is set up may have changed since
+        elif page == MODELS:
+            self._remake(page)
 
     def _remake(self, page):
         old, now = self.stack.widget(page), self.stack.currentIndex()
@@ -305,7 +324,7 @@ class Hub(QMainWindow):
 
     def reload(self):
         """Settings were changed somewhere else, so show them."""
-        for page in (1, 2, 5, 6):
+        for page in (1, 2, 5, 6, MODELS):
             self._remake(page)
         self._update_keys()
 
@@ -426,7 +445,7 @@ class Hub(QMainWindow):
         spent = QVBoxLayout(self.money)
         spent.setContentsMargins(24, 0, 24, 0)
         spent.setSpacing(4)
-        spent.addWidget(label("Claude spending", "h2"))
+        spent.addWidget(label("PC Pilot spending", "h2"))
         self.spent = {}
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -464,7 +483,7 @@ class Hub(QMainWindow):
         ask.clicked.connect(self.ctl.ask_pilot)
         pilot.addWidget(ask)
         pilot.addSpacing(8)
-        pilot.addWidget(label("Only PC Pilot uses Claude. Everything else stays on this PC.", "app", wrap=True))
+        pilot.addWidget(label("Only PC Pilot sends anything to an AI company. Everything else stays on this PC.", "app", wrap=True))
         return c
 
     def show_spending(self):
@@ -481,7 +500,7 @@ class Hub(QMainWindow):
         since = f" since {datetime.date.fromisoformat(s['first']):%B} {int(s['first'][8:])}" if s["first"] else ""
         self.spent_note.setText(f"Counted by PC Pilot{since}.")
         by_model = sorted(s["models"].items(), key=lambda x: -x[1])
-        self.money.setToolTip("\n".join(f"{m.removeprefix('claude-').split('-')[0].title()}: {dollars(usd)}" for m, usd in by_model))
+        self.money.setToolTip("\n".join(f"{model_name(m)}: {cents(usd) if usd == 0 else dollars(usd)}" for m, usd in by_model))
 
         if self.stack.currentIndex() == SPENDING:
             self._remake(SPENDING)
@@ -495,7 +514,7 @@ class Hub(QMainWindow):
             back.setCursor(Qt.PointingHandCursor)
             back.clicked.connect(lambda: self.open_page(0))
             lay.addWidget(back, 0, Qt.AlignLeft)
-            heading(lay, "Claude spending", "What each PC Pilot job cost. Every step it takes is a request to Claude, so long jobs cost more.")
+            heading(lay, "PC Pilot spending", "What each PC Pilot job cost. Every step it takes is a request to a model, so long jobs cost more.")
             jobs = self.ctl.jobs()
             if not jobs:
                 lay.addWidget(label("Nothing yet. Jobs show up here once PC Pilot has done one.", "sub"))
@@ -523,11 +542,11 @@ class Hub(QMainWindow):
                     box.addWidget(self._job(j))
                 left -= len(those)
                 lay.addWidget(frame)
-            exact = QPushButton("See your exact balance")
+            exact = QPushButton("See your Claude balance")
             exact.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(BILLING)))
             lay.addSpacing(4)
             lay.addWidget(exact, 0, Qt.AlignLeft)
-            lay.addWidget(label("This list is PC Pilot's own count. Claude's billing page has the official number, and includes anything else "
+            lay.addWidget(label("This list is PC Pilot's own count. Each company's billing page has the official number, and includes anything else "
                                 "that uses your API credits.", "rowmeta", wrap=True))
         return scroll_page(fill, 860)
 
@@ -546,7 +565,7 @@ class Hub(QMainWindow):
         name = label(j["task"] or "Job with no name saved", None if j["task"] else "sub", wrap=True)
         name.setTextFormat(Qt.PlainText)
         words.addWidget(name)
-        models = " + ".join(m.removeprefix("claude-").split("-")[0].title() for m in j["models"])
+        models = " + ".join(map(model_name, j["models"]))
         words.addWidget(label(f"{models}, {j['requests']} step{'' if j['requests'] == 1 else 's'}", "app"))
         h.addLayout(words, 1)
         h.addWidget(label(cents(j["usd"]), "section"), 0, Qt.AlignTop)
@@ -888,7 +907,6 @@ class Hub(QMainWindow):
             setup.clicked.connect(lambda: self.ctl.run_setup())
             panel = QPushButton("Open activity and settings")
             panel.clicked.connect(self.ctl.show_pilot_panel)
-            models = self.ctl.polisher.models() or [self.settings["ollama_model"]]
             group(lay, "Keys", [
                 keys("hotkey", "Click it and press any combination. Hold to talk, double-tap for hands-free."),
                 keys("agent_hotkey", "Hold to tell Murmur what to do."),
@@ -898,15 +916,12 @@ class Hub(QMainWindow):
             group(lay, "Listening", [
                 ("Microphone", self._combo([(None, "Windows default microphone")] + input_devices(), "mic_device"), None),
                 ("Language", self._combo(LANGUAGES, "language"), None),
-                ("Speech model", self._combo(WHISPER_MODELS, "whisper_model"), "Changing this downloads the new model the first time."),
                 ("", self._switch("sounds", "Play a soft sound when listening starts and stops"), None),
                 ("", self._switch("show_idle_bar", "Show a small bar at the bottom of the screen when idle"), None),
             ])
             group(lay, "Writing", [
                 ("Smart cleanup", self._switch("ai_cleanup", "Clean up and format with local AI (Ollama)"),
                  "Removes fillers and take-backs, adds lists and paragraphs. Turn off for plain transcription."),
-                ("Cleanup model", self._combo([(m, m) for m in models], "ollama_model"),
-                 "Smaller models use less graphics memory. 7 to 8B models clean up best."),
                 ("Free AI memory after", self._combo([("2m", "2 minutes"), ("15m", "15 minutes"), ("1h", "1 hour"), ("-1", "Never")],
                                                      "ollama_keep_alive"),
                  "How long the cleanup model stays in graphics memory after you last spoke. The next dictation after that takes a few "
@@ -920,11 +935,14 @@ class Hub(QMainWindow):
                 ("Emails open in", self._combo([("gmail", "Gmail (in your browser)"), ("outlook", "Outlook.com (in your browser)"),
                                                 ("default", "My default email app")], "email_app"),
                  "The assistant writes a draft there. It never sends by itself."),
-                ("PC Pilot", panel, "Your Claude API key, spending limits and past jobs."),
+                ("PC Pilot", panel, "Spending limits, sign-ins for background jobs, and past jobs."),
             ])
+            choose = QPushButton("Choose models")
+            choose.clicked.connect(lambda: self.open_page(MODELS))
+            group(lay, "Models", [("Speech, writing, PC Pilot", choose, "Which model does what, and your API keys.")])
             group(lay, "Startup and setup", [
                 ("", self._switch("launch_at_startup", "Start Murmur when Windows starts"), None),
-                ("Guided setup", setup, "Add Ollama or a Claude key later, or check your microphone."),
+                ("Guided setup", setup, "Add Ollama or an API key later, or check your microphone."),
             ])
         return scroll_page(fill, 860)
 

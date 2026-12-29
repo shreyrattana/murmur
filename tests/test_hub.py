@@ -11,6 +11,8 @@ from app import hub as H
 from app.config import DEFAULTS
 from app.hotkeys import HotkeyEngine
 from app.keyfield import KeyField
+from app import modelpage as M
+from pilot.config import Settings as PilotSettings
 
 qt = QApplication.instance() or QApplication([])
 
@@ -35,10 +37,13 @@ class Store:
 @pytest.fixture
 def hub(monkeypatch):
     monkeypatch.setattr(H, "input_devices", lambda: [(3, "Desk mic")])
-    did = []
+    did, keys, pilot = [], set(), PilotSettings()
+    monkeypatch.setattr(PilotSettings, "save", lambda self, *a: did.append("saved models"))
+    monkeypatch.setattr(M.Listing, "_get", lambda self, settings: None)
     settings = dict(DEFAULTS, styles=dict(DEFAULTS["styles"]), dictionary=[], replacements=[], snippets=[])
     ctl = types.SimpleNamespace(did=did, polisher=types.SimpleNamespace(models=lambda: ["qwen2.5:7b-instruct", "qwen3:8b"], available=True),
-                                hotkeys=HotkeyEngine(settings), has_key=lambda: False, spending=lambda: None, jobs=lambda: [],
+                                hotkeys=HotkeyEngine(settings), has_key=lambda service="": service in keys, can_pilot=lambda: "" in keys, keys=keys, pilot=pilot,
+                                pilot_settings=lambda: pilot, save_key=lambda k, s="": keys.add(s), delete_key=lambda s="": keys.discard(s), spending=lambda: None, jobs=lambda: [],
                                 **{n: (lambda n=n: did.append(n)) for n in ("ask_pilot", "show_pilot_panel", "try_voice",
                                                                             "dictate_hands_free", "run_setup", "forget_jobs")})
     rows = [(i, 1.79e9 - i * 5000, a, t, "um " + t, "dictation") for i, (a, t) in
@@ -117,7 +122,7 @@ def test_settings_save_and_update_the_home_page(hub):
     switch = next(c for c in page.findChildren(QCheckBox) if "Windows starts" in c.text())
     switch.click()
     assert hub.settings["launch_at_startup"] is True and saved == ["hotkey", "voice", "mic_device", "launch_at_startup"]
-    every = {"mic_device", "language", "whisper_model", "ollama_model",
+    every = {"mic_device", "language",
              "ollama_keep_alive", "voice", "email_app"}
     assert len(page.findChildren(QComboBox)) == len(every) and len(page.findChildren(QCheckBox)) == 6
 
@@ -219,21 +224,21 @@ def test_recording_a_hotkey_in_settings(hub):
 def test_how_to_use_shows_what_is_missing(hub):
     hub.open_page(6)
     t = texts(hub.stack.widget(6))
-    assert "Needs a Claude API key" in t and "Needs Ollama" not in t and "Dictate" in t
-    hub.ctl.has_key = lambda: True
+    assert "Needs an API key" in t and "Needs Ollama" not in t and "Dictate" in t
+    hub.ctl.can_pilot = lambda: True
     hub.open_page(0), hub.open_page(6)
-    assert "Needs a Claude API key" not in texts(hub.stack.widget(6))
+    assert "Needs an API key" not in texts(hub.stack.widget(6))
 
 
 def test_spending_tracker(hub):
     page = hub.stack.widget(0)
-    assert "Claude spending" not in texts(page)  # nobody without a key needs to see it
+    assert "PC Pilot spending" not in texts(page)  # nobody without a key needs to see it
     s = {"total": 12.3456, "month": 2.5, "today": 0.0012, "models": {"claude-haiku-5-5": 0.3456, "claude-sonnet-5-6": 12.0},
          "first": "2026-12-27", "cap": 100.0}
     hub.ctl.spending = lambda: s
     hub.show_spending()
     t = texts(page)
-    assert {"Claude spending", "$12.35", "under $0.01", "$2.50 of $100", "Counted by PC Pilot since December 27."} <= set(t)
+    assert {"PC Pilot spending", "$12.35", "under $0.01", "$2.50 of $100", "Counted by PC Pilot since December 27."} <= set(t)
     assert hub.money.toolTip() == "Sonnet: $12.00\nHaiku: $0.35"
     s.update(total=0.0, month=0.0, today=0.0, models={}, first="")
     hub.refresh()
@@ -266,3 +271,14 @@ def test_many_jobs_open_quickly(hub):
     t = time.time()
     hub.open_page(H.SPENDING)
     assert time.time() - t < 1.0
+
+
+def test_free_jobs_are_listed_as_free(hub):
+    now = datetime.datetime.now()
+    hub.ctl.jobs = lambda: [{"at": now, "task": "weather", "usd": 0.0, "requests": 3, "models": ["qwen3.5:9b"]},
+                            {"at": now, "task": "museum", "usd": 0.004, "requests": 9, "models": ["qwen3.5:9b", "claude-haiku-5-5"]}]
+    hub.ctl.spending = lambda: {"total": 0.004, "month": 0.004, "today": 0.004, "models": {"claude-haiku-5-5": 0.004, "qwen3.5:9b": 0.0}, "first": "2026-12-27", "cap": 100.0}
+    hub.refresh()
+    assert "Free" in texts(hub.stack.widget(0)) and hub.money.toolTip() == "Haiku: under $0.01\nFree model: Free"
+    hub.open_page(H.SPENDING)
+    assert {"Free", "Free model, 3 steps", "Free model + Haiku, 9 steps", "0.4¢"} <= set(texts(hub.stack.currentWidget()))
